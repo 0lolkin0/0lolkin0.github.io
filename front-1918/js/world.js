@@ -4,8 +4,9 @@ import { GeoBuilder, Noise2D, rng, clamp, smoothstep, lerp, segDist, TAU } from 
 import { THEMES } from './maps.js';
 import { limb } from './models.js';
 import { LodField, splitGeometry, partGeometry } from './lod.js';
+import { CLAY, EXTRA, EXTRA_FP, EXTRA_TREES, railLine, buildRails } from './desert.js';
 
-const _fq = new THREE.Quaternion(), _fa = new THREE.Vector3(), _fm = new THREE.Matrix4(), _fp = new THREE.Vector3();
+const _dry = new THREE.Color(0x9a9263), _fq = new THREE.Quaternion(), _fa = new THREE.Vector3(), _fm = new THREE.Matrix4(), _fp = new THREE.Vector3();
 export const HALF = 150, SIZE = 300, PLAY = 141;
 const N = 300, V = N + 1;
 const G = 10, GN = SIZE / G; // сетка коллайдеров
@@ -26,14 +27,14 @@ class MultiBuilder {
   get vertexCount() { let n = 0; for (const k in this.b) n += this.b[k].vertexCount; return n; }
 }
 // Оттенок листвы по породам (умножается на цвета листвы темы)
-const LEAF_TINT = { birch: [1.3, 1.18, 0.55], willow: [0.92, 1.08, 0.72], bush: [0.9, 1.0, 0.8], spruce: [0.72, 0.9, 0.8], sapling: [1.08, 1.12, 0.78] };
+const LEAF_TINT = { palm: [1.0, 1.06, 0.8], birch: [1.3, 1.18, 0.55], willow: [0.92, 1.08, 0.72], bush: [0.9, 1.0, 0.8], spruce: [0.72, 0.9, 0.8], sapling: [1.08, 1.12, 0.78] };
 // Высота и радиус кроны по породам — для отсечения невидимых
-const TREE_SIZE = { dead: [6.6, 2.6], poplar: [9.6, 2], oak: [8.2, 4], pine: [11.2, 2.8], spruce: [10.4, 2.6], birch: [8.6, 2.6], willow: [7.6, 4.4], bush: [2.2, 1.8], sapling: [3.8, 1.3], deadpine: [7.6, 1.3] };
+const TREE_SIZE = { palm: [9.2, 3.6], cactus: [2.4, 1.4], dead: [6.6, 2.6], poplar: [9.6, 2], oak: [8.2, 4], pine: [11.2, 2.8], spruce: [10.4, 2.6], birch: [8.6, 2.6], willow: [7.6, 4.4], bush: [2.2, 1.8], sapling: [3.8, 1.3], deadpine: [7.6, 1.3] };
 let CARD = null; // карточка листвы
 const MAT_OPTS = {
   stone: { scale: 0.33, roughness: 0.92 }, brick: { scale: 0.5, roughness: 0.9 }, wood: { scale: 0.55, roughness: 0.85 },
   roof: { scale: 0.5, roughness: 0.78 }, cloth: { scale: 1.3, roughness: 0.97 }, concrete: { scale: 0.4, roughness: 0.95 },
-  metal: { scale: 0.9, roughness: 0.55, metalness: 0.35 }, bark: { scale: 0.9, roughness: 0.95 },
+  metal: { scale: 0.9, roughness: 0.55, metalness: 0.35 }, adobe: { scale: 0.3, roughness: 0.96 }, sandstone: { scale: 0.42, roughness: 0.93 }, bark: { scale: 0.9, roughness: 0.95 },
   leaves: { scale: 0.7, roughness: 0.9, env: 0.35, instColor: true }, plain: { tex: 'concrete', strength: 0.35, key: 'plain' },
 };
 
@@ -90,10 +91,14 @@ export class World {
     this.group = new THREE.Group();
     this.C = {};
     for (const k of ['stone', 'brick', 'roof', 'wood', 'woodDark', 'canvas']) this.C[k] = this.theme[k];
+    this.desert = def.theme === 'desert';
+    this.bagCol = def.theme === 'winter' ? 0xa79f8a : this.desert ? 0xb39e72 : 0x9a8a62;
+    this.rails = [];
     this.sb = new MultiBuilder(this.kindMap());
 
     this.genTerrain();
     this.buildStructures();
+    buildRails(this);
     this.buildTrenchProps();
     this.buildWires();
     this.buildHQs();
@@ -115,6 +120,12 @@ export class World {
       const dx = x - hl.x, dz = z - hl.z;
       h += hl.h * Math.exp(-(dx * dx + dz * dz) / (hl.r * hl.r));
     }
+    // Дюны: пологий наветренный склон и крутой подветренный, гребни слегка извиваются
+    if (d.dunes) {
+      const u = (x * 0.82 + z * 0.57 + n.get(x * 0.016 + 5, z * 0.016 - 9) * 16) / 27, f = u - Math.floor(u);
+      const s = f < 0.72 ? smoothstep(0, 0.72, f) : 1 - smoothstep(0.72, 1, f);
+      h += s * d.dunes * smoothstep(0.05, 0.6, n.get(x * 0.011 - 31, z * 0.011 + 17) * 0.5 + 0.35 + smoothstep(70, 130, Math.abs(x)) * 0.5);
+    }
     const e = Math.max(Math.abs(x), Math.abs(z)) - (PLAY - 3);
     if (e > 0) h += e * e * 0.07;
     return h;
@@ -131,7 +142,7 @@ export class World {
       case 'gun': case 'cart': case 'tankwreck': case 'logs': return [3, 3, 2];
       case 'tent': return [3, 3, 2];
       case 'tower': return [2.4, 2.4, 2];
-      default: return null;
+      default: return EXTRA_FP[st.t] ? EXTRA_FP[st.t](st) : null;
     }
   }
   genTerrain() {
@@ -141,12 +152,16 @@ export class World {
 
     // Выравниваем площадки под постройками и штабами
     const flats = [];
+    const pads = (def.pads || []).map((p) => ({ ...p, target: this.baseHeight(p.x, p.z) }));
+    for (const p of pads) flats.push({ x: p.x, z: p.z, hw: p.w / 2, hd: p.d / 2, m: p.m || 9, c: 1, s: 0, target: p.target });
     for (const st of def.structures) {
       const fp = this.footprintOf(st);
       if (!fp) continue;
       const yaw = st.yaw || 0;
       let target = this.baseHeight(st.x, st.z);
       if (st.t === 'fort') target += 0.3;
+      const pad = pads.find((p) => Math.abs(st.x - p.x) < p.w / 2 && Math.abs(st.z - p.z) < p.d / 2);
+      if (pad) target = pad.target;
       flats.push({ x: st.x, z: st.z, hw: fp[0], hd: fp[1], m: fp[2], c: Math.cos(yaw), s: Math.sin(yaw), target });
       this.footprints.push({ x: st.x, z: st.z, r: Math.hypot(fp[0], fp[1]) });
     }
@@ -164,6 +179,27 @@ export class World {
         if (w > 0) H[k] = lerp(H[k], f.target, w);
       });
     }
+    // Сухое русло: широкая промоина с пологими берегами
+    this.wadiDist = null;
+    if (def.wadi) {
+      const W = (this.wadiDist = new Float32Array(V * V).fill(99)), { pts, w, d } = def.wadi;
+      this.forLine(pts, w + 2, (k, x, z, q) => { const e = q + this.noise.get(x * 0.09 + 3, z * 0.09) * 2.4; if (e < W[k]) W[k] = Math.max(0, e); });
+      for (let k = 0; k < V * V; k++) if (W[k] < w) H[k] -= d * (1 - smoothstep(w * 0.42, w, W[k]));
+    }
+    // Железнодорожная насыпь: ровная сверху, с откосами
+    for (const rl of def.rails || []) {
+      const line = railLine(rl.pts, (x, z) => this.height(x, z)), D = new Float32Array(V * V).fill(99), Y = new Float32Array(V * V);
+      for (let i = 0; i + 1 < line.length; i++) {
+        const a = line[i], b = line[i + 1];
+        this.forLine([[a.x, a.z], [b.x, b.z]], 5, (k, x, z, q) => {
+          if (q >= D[k]) return;
+          const dx = b.x - a.x, dz = b.z - a.z, t = clamp(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+          D[k] = q; Y[k] = lerp(a.y, b.y, t);
+        });
+      }
+      for (let k = 0; k < V * V; k++) if (D[k] < 5) H[k] = lerp(H[k], Y[k] - 0.06, 1 - smoothstep(1.7, 4.8, D[k]));
+      this.rails.push({ ...rl, line });
+    }
     const B = (this.B = new Float32Array(H));
 
     // Воронки
@@ -173,7 +209,7 @@ export class World {
     while (this.craters.length < cr.count && tries++ < cr.count * 20) {
       const x = r.range(-PLAY + 6, PLAY - 6), z = r.range(cr.zMin, cr.zMax);
       const rad = r.range(2.2, 6.2);
-      if (this.nearFootprint(x, z, rad + 1.5)) continue;
+      if (this.nearFootprint(x, z, rad + 1.5) || this.nearRail(x, z, rad + 4)) continue;
       this.craters.push({ x, z, r: rad, d: rad * r.range(0.28, 0.42) });
     }
     for (const c of this.craters) {
@@ -221,6 +257,20 @@ export class World {
     const i0 = clamp(Math.floor(x0 + HALF), 0, N), i1 = clamp(Math.ceil(x1 + HALF), 0, N);
     const j0 = clamp(Math.floor(z0 + HALF), 0, N), j1 = clamp(Math.ceil(z1 + HALF), 0, N);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) fn(j * V + i, i - HALF, j - HALF);
+  }
+  // Вершины не дальше R от ломаной: fn(индекс, x, z, расстояние)
+  forLine(pts, R, fn) {
+    for (let s = 0; s + 1 < pts.length; s++) {
+      const [ax, az] = pts[s], [bx, bz] = pts[s + 1];
+      this.forEachVertex(Math.min(ax, bx) - R, Math.min(az, bz) - R, Math.max(ax, bx) + R, Math.max(az, bz) + R, (k, x, z) => {
+        const q = segDist(x, z, ax, az, bx, bz);
+        if (q < R) fn(k, x, z, q);
+      });
+    }
+  }
+  nearRail(x, z, pad) {
+    for (const r of this.rails) for (const p of r.line) if ((p.x - x) ** 2 + (p.z - z) ** 2 < pad * pad) return true;
+    return false;
   }
   nearFootprint(x, z, pad) {
     for (const f of this.footprints) if (Math.hypot(x - f.x, z - f.z) < f.r + pad) return true;
@@ -578,7 +628,7 @@ export class World {
   // Техника наехала на препятствие: валит дерево или ломает укрытие, если хватает массы
   crush(col, dx, dz, mass) {
     if (col.tree) {
-      const tp = col.tree.type, need = tp === 'oak' || tp === 'willow' ? 3 : tp === 'sapling' ? 1 : 2;
+      const tp = col.tree.type, need = tp === 'oak' || tp === 'willow' ? 3 : tp === 'sapling' || tp === 'cactus' ? 1 : 2;
       if (mass >= need) this.fellTree(col.tree, dx, dz);
     }
     else if (col.piece && col.piece.strength <= mass) this.destroyPiece(col.piece, col.x - dx, col.z - dz);
@@ -592,7 +642,7 @@ export class World {
   // Воронка: продавливает рельеф, выворачивает землю, выжигает траву. Рядом с постройками остаётся только копоть
   crater(x, z, rad, depth) {
     if (Math.abs(x) > PLAY - 3 || Math.abs(z) > PLAY - 3 || !this.terrainMesh) return false;
-    let deform = !this.nearFootprint(x, z, rad + 1) && !this.def.flags.some((f) => Math.hypot(x - f.x, z - f.z) < rad + 3.5);
+    let deform = !this.nearFootprint(x, z, rad + 1) && !this.nearRail(x, z, rad * 1.7 + 2.6) && !this.def.flags.some((f) => Math.hypot(x - f.x, z - f.z) < rad + 3.5);
     if (deform) this.forNear(x, z, rad + 1.2, (c) => { if (!c.tree) { deform = false; return false; } });
     // Залитую водой воронку не углубляем — вода осталась бы висеть над дном
     if (deform && this.puddles.some((pd) => Math.hypot(x - pd.x, z - pd.z) < pd.r + rad * 1.2)) deform = false;
@@ -703,6 +753,7 @@ export class World {
       }
       top = sh;
       }
+      if (opt.top && !isDoor && top === h) opt.top(wx, wz, y0 + h, wyaw);
       if (rec) this.endPiece({ strength: opt.mat === 'wood' ? 2 : 3, x: wx, z: wz, rad: seg / 2 + 0.15, y0: bottom, y1: y0 + top, color, house: rec });
     }
     // Дверная коробка
@@ -714,16 +765,16 @@ export class World {
   }
   // Деревянная рама проёма: перекладины, стойки и иногда створка ставни
   frame(x, z, yaw, y0, y1, w, t, shutter, door = false) {
-    const C = this.C, h = y1 - y0, c = Math.cos(yaw), s = Math.sin(yaw);
+    const C = this.C, h = y1 - y0, c = Math.cos(yaw), s = Math.sin(yaw), W = this.paint || C.woodDark;
     const nx = -s, nz = -c;
-    for (const side of [-1, 1]) this.sb.box(0.1, h, t + 0.06, x + c * side * w / 2, y0 + h / 2, z - s * side * w / 2, C.woodDark, yaw, 0, 0, 0.08);
-    this.sb.box(w + 0.2, 0.12, t + 0.08, x, y1 + 0.06, z, C.woodDark, yaw, 0, 0, 0.08);
+    for (const side of [-1, 1]) this.sb.box(0.1, h, t + 0.06, x + c * side * w / 2, y0 + h / 2, z - s * side * w / 2, W, yaw, 0, 0, 0.08);
+    this.sb.box(w + 0.2, 0.12, t + 0.08, x, y1 + 0.06, z, W, yaw, 0, 0, 0.08);
     if (!door) this.sb.box(w + 0.16, 0.08, t + 0.14, x, y0 + 0.04, z, C.stone, yaw, 0, 0, 0.06);
     if (shutter) {
       const open = 0.6 + this.rand() * 0.8, side = this.rand() < 0.5 ? -1 : 1;
       const hx = x + c * side * (w / 2 + 0.05) + nx * (t / 2 + 0.02), hz = z - s * side * (w / 2 + 0.05) + nz * (t / 2 + 0.02);
       const px = hx + (c * side * Math.cos(open) + nx * Math.sin(open)) * w * 0.25, pz = hz + (-s * side * Math.cos(open) + nz * Math.sin(open)) * w * 0.25;
-      this.sb.box(w * 0.48, h * 0.95, 0.05, px, y0 + h / 2, pz, C.wood, yaw - side * open, 0, (this.rand() - 0.5) * 0.15, 0.12);
+      this.sb.box(w * 0.48, h * 0.95, 0.05, px, y0 + h / 2, pz, this.paint || C.wood, yaw - side * open, 0, (this.rand() - 0.5) * 0.15, 0.12);
     }
   }
   rubble(x, z, y0, color) {
@@ -803,7 +854,7 @@ export class World {
     }
     this.beginPiece();
     const col = this.sandbagRow(x, z, yaw, len, rows);
-    this.endPiece({ strength: 2, x, z, rad: len / 2, y0: col.y, y1: col.top, color: this.def.theme === 'winter' ? 0xa79f8a : 0x9a8a62 });
+    this.endPiece({ strength: 2, x, z, rad: len / 2, y0: col.y, y1: col.top, color: this.bagCol });
     return col;
   }
   sandbagRow(x, z, yaw, len, rows) {
@@ -813,7 +864,7 @@ export class World {
     y0 -= 0.08;
     const n = Math.max(2, Math.round(len / 0.6));
     const bw = len / n;
-    const col = this.def.theme === 'winter' ? 0xa79f8a : 0x9a8a62;
+    const col = this.bagCol;
     for (let row = 0; row < rows; row++) {
       for (let i = 0; i < n - (row % 2); i++) {
         const lx = -len / 2 + bw * (i + 0.5 + (row % 2) * 0.5);
@@ -1014,6 +1065,7 @@ export class World {
           for (let k = 0; k < 13; k++) this.sb.box(0.6, 0.05, 0.05, ax, y + 0.4 + k * 0.45, az, C.wood, yaw);
           break;
         }
+        default: if (EXTRA[st.t]) EXTRA[st.t](this, st, y);
       }
     }
   }
@@ -1155,7 +1207,7 @@ export class World {
   // Доски в окопах и мешки на брустверах
   buildTrenchProps() {
     const wood = this.C.wood, dark = this.C.woodDark;
-    const bag = this.def.theme === 'winter' ? 0xa79f8a : 0x9a8a62;
+    const bag = this.bagCol;
     for (const sg of this.trenchSegs) {
       const len = Math.hypot(sg.bx - sg.ax, sg.bz - sg.az);
       const ux = (sg.bx - sg.ax) / len, uz = (sg.bz - sg.az) / len;
@@ -1276,7 +1328,7 @@ export class World {
         if (this.nearFootprint(x, z, 2.5)) continue;
         if (this.def.flags.some((f) => Math.hypot(x - f.x, z - f.z) < 7)) continue;
         if (this.trenchDist[clamp(Math.round(z + HALF), 0, N) * V + clamp(Math.round(x + HALF), 0, N)] < 3) continue;
-        if (this.roadDist(x, z) < 3) continue;
+        if (this.roadDist(x, z) < 3 || this.nearRail(x, z, 4.2)) continue;
         const gap = spec.type === 'bush' || spec.type === 'sapling' ? 1.3 : 2.2;
         if (this.trees.some((t) => Math.abs(t.x - x) < gap && Math.abs(t.z - z) < gap)) continue;
         const s = r.range(0.8, 1.3);
@@ -1286,8 +1338,8 @@ export class World {
         (types[spec.type] ||= []).push(tree);
         // Кусты проходимы; молодое деревце — тонкий ствол, который свалит даже броневик
         if (spec.type !== 'bush') {
-          const thin = spec.type === 'sapling';
-          tree.col = this.addCyl(x, z, y, y + (thin ? 3 : 7) * s, (thin ? 0.1 : 0.32) * s, 'wood');
+          const thin = spec.type === 'sapling', low = spec.type === 'cactus';
+          tree.col = this.addCyl(x, z, y, y + (thin ? 3 : low ? 1.9 : 7) * s, (thin ? 0.1 : low ? 0.8 : spec.type === 'palm' ? 0.24 : 0.32) * s, 'wood');
           tree.col.tree = tree;
         }
         placed++;
@@ -1296,7 +1348,6 @@ export class World {
     this.treeFields = [];
     const bark = this.mat('bark');
     const leafMat = this.gfx ? this.gfx.foliage('leaves') : this.mat('leaves');
-    const needleMat = this.gfx ? this.gfx.foliage('needles') : this.mat('leaves');
     const leafCols = T.leaves.map((h) => new THREE.Color(h)), white = new THREE.Color(0xffffff);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
     for (const [type, list] of Object.entries(types)) {
@@ -1312,10 +1363,12 @@ export class World {
         const lc = leafCols[i % leafCols.length].clone();
         if (lt) { lc.r *= lt[0]; lc.g *= lt[1]; lc.b *= lt[2]; }
         if (this.def.theme === 'winter') lc.lerp(white, 0.12);
+        // Кусты в пустыне выгоревшие, оливково-серые
+        if (this.desert && type === 'bush') { const g = this.greenAt(t.x, t.z); lc.lerp(_dry, 0.75 - g * 0.6); }
         t.tint = [lc.r, lc.g, lc.b];
       });
       const parts = [{ near: near.trunk.build(), far: far.trunk.vertexCount ? far.trunk.build() : null, mat: bark }];
-      if (near.crown.vertexCount) parts.push({ near: near.crown.build(), far: far.crown.build(), mat: near.needles ? needleMat : leafMat, tint: true });
+      if (near.crown.vertexCount) parts.push({ near: near.crown.build(), far: far.crown.build(), mat: near.leaf !== 'leaves' && this.gfx ? this.gfx.foliage(near.leaf) : leafMat, tint: true });
       this.treeFields.push(new LodField(this.group, list, parts, 'tree:' + type));
     }
   }
@@ -1327,6 +1380,7 @@ export class World {
     const rr = rng(4242 + hashStr(type) % 1000);
     const trunk = new GeoBuilder(), crown = new GeoBuilder();
     let needles = false;
+    if (EXTRA_TREES[type]) return { trunk, crown, leaf: EXTRA_TREES[type](trunk, crown, low, rr) || 'leaves' };
     const branch = (...a) => { if (!low || a[6] >= 0.1) limb(trunk, ...a.slice(0, 9), low ? 5 : a[9]); };
     const card = (m, j) => crown.add(plane, m, 0xffffff, j);
     // Нормали карточек — наружу от оси кроны и вверх: листва освещается объёмно с обеих сторон
@@ -1460,7 +1514,7 @@ export class World {
         branch(0, y, 0, Math.cos(a) * L, y - 0.15, Math.sin(a) * L, 0.035, 0.01, 0x3d342c, 4);
       }
     }
-    return { trunk, crown, needles };
+    return { trunk, crown, leaf: needles ? 'needles' : 'leaves' };
   }
   buildRocks() {
     const n = this.def.rocks || 0;
@@ -1468,10 +1522,11 @@ export class World {
     let placed = 0, tries = 0;
     while (placed < n && tries++ < n * 30) {
       const x = r.range(-PLAY + 5, PLAY - 5), z = r.range(-PLAY + 5, PLAY - 5);
-      if (this.nearFootprint(x, z, 3) || this.roadDist(x, z) < 3) continue;
+      if (this.nearFootprint(x, z, 3) || this.roadDist(x, z) < 3 || this.nearRail(x, z, 5)) continue;
       if (this.def.flags.some((f) => Math.hypot(x - f.x, z - f.z) < 6)) continue;
       const s = r.range(0.8, 2.2), y = this.height(x, z);
-      this.sb.rock(s, x, y + s * 0.3, z, 0x8c8a86, 1.2, 0.8, 1, r() * 3);
+      this.sb.rock(s, x, y + s * 0.3, z, this.desert ? CLAY.rock : 0x8c8a86, 1.2, 0.8, 1, r() * 3);
+      if (this.desert) for (let k = 0; k < 3; k++) { const a = r() * TAU, q = s * r.range(0.9, 1.6), b = s * r.range(0.2, 0.5), bx = x + Math.cos(a) * q, bz = z + Math.sin(a) * q; this.sb.rock(b, bx, this.height(bx, bz) + b * 0.3, bz, CLAY.rock, 1.2, 0.7, 1, r() * 3); }
       if (this.def.theme === 'winter') this.sb.rock(s * 0.85, x, y + s * 0.62, z, 0xe8eef2, 1.1, 0.35, 0.95, r() * 3);
       this.addCyl(x, z, y - 1, y + s * 0.9, s * 0.95, 'stone');
       placed++;
@@ -1484,7 +1539,7 @@ export class World {
       let placed = 0, tries = 0;
       while (placed < n && tries++ < n * 30) {
         const x = r.range(-PLAY + 5, PLAY - 5), z = r.range(-PLAY + 5, PLAY - 5);
-        if (this.nearFootprint(x, z, pad) || this.roadDist(x, z) < pad) continue;
+        if (this.nearFootprint(x, z, pad) || this.roadDist(x, z) < pad || this.nearRail(x, z, pad + 4)) continue;
         if (this.def.flags.some((f) => Math.hypot(x - f.x, z - f.z) < 6)) continue;
         if (this.trenchDist[clamp(Math.round(z + HALF), 0, N) * V + clamp(Math.round(x + HALF), 0, N)] < 3.5) continue;
         if (this.blockedAt(x, z, this.height(x, z), pad * 0.6)) continue;
@@ -1522,12 +1577,19 @@ export class World {
     const C = this.C, m = new Map();
     const set = (k, ...hs) => hs.forEach((h) => m.set(h, k));
     set('concrete', 0x8a8a82, 0x7d7d76, 0x7d7a74, 0x8c8a86, 0xe8eef2);
-    set('cloth', 0x9a8a62, 0xa79f8a, C.canvas, 0xb3974f, 0xc0a45a, 0xb8ae94);
+    set('cloth', 0x9a8a62, 0xa79f8a, this.bagCol, C.canvas, 0xb3974f, 0xc0a45a, 0xb8ae94);
     set('metal', 0x5a5c4c, 0x4a4640, 0x4f4235, 0x2e2924, 0x9a7b3f, 0x8a8172);
     set('wood', C.wood, C.woodDark, 0x7a5c3c, 0x3b3128, 0x6b4a2c);
     set('roof', C.roof);
     set('brick', C.brick);
     set('stone', C.stone);
+    if (this.desert) {
+      set('adobe', CLAY.adobe, CLAY.adobe2, CLAY.white, CLAY.dark);
+      set('sandstone', CLAY.sandstone, CLAY.sandstone2, CLAY.rock);
+      set('metal', CLAY.iron, CLAY.iron2, CLAY.red, CLAY.brass, CLAY.rust, CLAY.rail);
+      set('wood', CLAY.sleeper, 0x5b4632, CLAY.paint, CLAY.paint2);
+      set('cloth', CLAY.tent, 0x40352d, 0x4a3a2e, ...CLAY.cloth);
+    }
     return (c) => m.get(c) || 'plain';
   }
   mat(kind = 'plain') {
@@ -1547,6 +1609,7 @@ export class World {
   coverAt(x, z, rv) {
     const n = this.noise, th = this.def.theme;
     if (th === 'winter') return rv < 0.25 ? 1 : rv < 0.33 ? 2 : rv < 0.4 ? 3 : 0;
+    if (th === 'desert') return rv < 0.16 ? 1 : rv < 0.22 ? 2 : rv < 0.42 ? 3 : 0;
     const patch = n.get(x * 0.045 + 77, z * 0.045 - 31), tall = n.get(x * 0.06 - 13, z * 0.06 + 55);
     if (patch > 0.36 && rv < 0.55) return 2;
     if (rv < 0.025) return 2;
@@ -1554,8 +1617,14 @@ export class World {
     if (rv > (th === 'forest' ? 0.7 : 0.94)) return 3;
     return 0;
   }
+  // Близость к воде: у колодца трава зелёная и густая, дальше — сухие кустики
+  greenAt(x, z) {
+    const o = this.def.oasis;
+    return o ? 1 - smoothstep(o.r * 0.45, o.r, Math.hypot(x - o.x, z - o.z)) : 0;
+  }
   tintAt(x, z) {
     if (this.def.theme === 'winter') return [0.62, 0.52, 0.34];
+    if (this.desert) { const g = this.greenAt(x, z); return [lerp(0.86, 0.42, g), lerp(0.7, 0.55, g), lerp(0.42, 0.2, g)]; }
     const n = this.noise.get(x * 0.05 + 9, z * 0.05) * 0.5 + 0.5, m = this.noise.get(x * 0.2, z * 0.2 + 4) * 0.5 + 0.5;
     if (this.def.theme === 'forest') return [lerp(0.15, 0.27, n) + m * 0.04, lerp(0.3, 0.42, n), lerp(0.06, 0.1, n)];
     return [lerp(0.2, 0.4, n) + m * 0.05, lerp(0.27, 0.36, n), lerp(0.07, 0.11, n)];
@@ -1578,7 +1647,8 @@ export class World {
         if (d < RD[k]) RD[k] = d;
       });
     }
-    const winter = this.def.theme === 'winter';
+    for (const rl of this.rails) this.forLine(rl.line.map((p) => [p.x, p.z]), 4, (k, x, z, q) => { if (q < RD[k]) RD[k] = q; });
+    const winter = this.def.theme === 'winter', desert = this.desert, WD = this.wadiDist;
     const SPL = new Float32Array(V * V * 4), TNT = new Float32Array(V * V * 3), UV = new Float32Array(V * V * 2);
     this.grassW = new Float32Array(V * V);
     for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
@@ -1589,6 +1659,7 @@ export class World {
       c.copy(cG).lerp(cG2, n1);
       let m = 1 - smoothstep(86, 112, Math.abs(z));
       m = clamp(m * (0.6 + 0.6 * n2) * (this.def.mud ?? 1) + (winter ? -0.25 : 0), 0, 1);
+      if (desert) m = WD ? 1 - smoothstep(this.def.wadi.w * 0.5, this.def.wadi.w * 0.92, WD[k]) : 0;
       c2.copy(cM).lerp(cM2, n1);
       c.lerp(c2, m * (winter ? 0.55 : 0.88));
       const dep = B[k] - H[k];
@@ -1604,15 +1675,24 @@ export class World {
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
       // Веса слоёв: трава/снег, грязь/слякоть, дорога, камень на крутых склонах
       let w1 = clamp(m * (winter ? 0.75 : 1.05) + (n2 - 0.5) * 0.3, 0, 1);
-      if (dep > 0.2) w1 = Math.max(w1, clamp((dep - 0.2) / 0.9, 0, 1) * (winter ? 0.8 : 1));
-      const w2 = rd < 2.8 ? 1 - smoothstep(1.2, 2.8, rd) : 0;
+      if (desert) w1 = clamp(m * 1.1 + (n2 - 0.5) * 0.5 * m, 0, 1);
+      else if (dep > 0.2) w1 = Math.max(w1, clamp((dep - 0.2) / 0.9, 0, 1) * (winter ? 0.8 : 1));
+      let w2 = rd < 2.8 ? 1 - smoothstep(1.2, 2.8, rd) : 0;
+      // В песке копают до плотной земли с галькой; такая же земля пятнами проступает из-под песка
+      if (desert) w2 = Math.max(w2 * 0.9, clamp((dep - 0.15) / 0.8, 0, 0.85), smoothstep(0.62, 0.8, n2) * 0.6);
       const w3 = sl > 0.55 ? clamp((sl - 0.55) * 1.3, 0, 0.8) : 0;
       const keep = (1 - w2) * (1 - w3);
       SPL[k * 4] = (1 - w1) * keep; SPL[k * 4 + 1] = w1 * keep; SPL[k * 4 + 2] = w2 * (1 - w3); SPL[k * 4 + 3] = w3;
       const ao = 1 - clamp(dep / 2.2, 0, 1) * 0.45;
       const tv = (0.9 + 0.18 * n1) * ao * jt * (1 - clamp(sl * 0.1, 0, 0.2));
       TNT[k * 3] = tv * 1.02; TNT[k * 3 + 1] = tv; TNT[k * 3 + 2] = tv * 0.97;
+      if (desert) { const q = n2 * 0.65 + nz.get(x * 0.014 - 7, z * 0.014 + 3) * 0.35, hb = smoothstep(-0.5, 2.5, H[k]) * 0.1; TNT[k * 3] *= 1.05 + hb - q * 0.04; TNT[k * 3 + 1] *= 1.05 + hb - q * 0.13; TNT[k * 3 + 2] *= 1.08 + hb - q * 0.27; }
       this.grassW[k] = dep > 0.3 || w2 > 0.2 ? 0 : SPL[k * 4] * (1 - w3);
+      if (desert && this.grassW[k] > 0) {
+        // Растительность — кустиками: по краю русла, пятнами в песке и сплошь у воды
+        const g = this.greenAt(x, z), edge = WD ? clamp(1 - Math.abs(WD[k] - this.def.wadi.w * 0.95) / 5, 0, 1) * 0.55 : 0;
+        this.grassW[k] *= clamp(Math.max(g * 1.1, edge, smoothstep(0.58, 0.85, nz.get(x * 0.11 - 40, z * 0.11 + 8) * 0.5 + 0.5) * 0.8), 0, 1);
+      }
       const shade = clamp(1 + (-gx + gz) * 0.25, 0.6, 1.3);
       this.srgb[k * 3] = lin2srgb(c.r) * 255 * shade;
       this.srgb[k * 3 + 1] = lin2srgb(c.g) * 255 * shade;
@@ -1634,7 +1714,7 @@ export class World {
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeVertexNormals();
     g.computeBoundingSphere();
-    const tmat = textured ? this.gfx.terrain(winter ? ['snow', 'slush', 'dirt', 'rock'] : ['grass', 'mud', 'dirt', 'rock'], { rough: winter ? [0.8, 0.75, 0.9, 0.85] : [0.95, 0.62, 0.9, 0.85] }) : this.mat();
+    const tmat = textured ? this.gfx.terrain(winter ? ['snow', 'slush', 'dirt', 'rock'] : desert ? ['sand', 'clay', 'gravel', 'ochre'] : ['grass', 'mud', 'dirt', 'rock'], { rough: winter ? [0.8, 0.75, 0.9, 0.85] : desert ? [0.94, 0.92, 0.95, 0.9] : [0.95, 0.62, 0.9, 0.85] }) : this.mat();
     // Рельеф режем на квадраты по 75 м: рисуются только те, что в кадре. Рисуем его после построек —
     // закрытые ими пиксели земли (самый дорогой материал) видеокарта пропустит
     this.terrainMesh = { geometry: g };
@@ -1654,7 +1734,7 @@ export class World {
     const outer = new THREE.Shape([new THREE.Vector2(-700, -700), new THREE.Vector2(700, -700), new THREE.Vector2(700, 700), new THREE.Vector2(-700, 700)]);
     outer.holes.push(new THREE.Path([new THREE.Vector2(-HALF + 1, -HALF + 1), new THREE.Vector2(-HALF + 1, HALF - 1), new THREE.Vector2(HALF - 1, HALF - 1), new THREE.Vector2(HALF - 1, -HALF + 1)]));
     const far = new THREE.Mesh(new THREE.ShapeGeometry(outer).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: winter ? 0xd8dfe6 : 0x4f5636, roughness: 1 }));
+      new THREE.MeshStandardMaterial({ color: winter ? 0xd8dfe6 : desert ? 0xc4a06c : 0x4f5636, roughness: 1 }));
     far.position.y = 4;
     this.group.add(far);
 
@@ -1707,7 +1787,7 @@ export class World {
     let cost = 0, tank = 0;
     this.forNear(x, z, 2.6, (c) => {
       const tall = c.top - gy;
-      if (tall < 0.35 || c.y > gy + 1.9) return;
+      if (c.floor || tall < 0.35 || c.y > gy + 1.9) return;
       const d = this.distToCollider(c, x, z);
       if (d < 0.45) cost = Math.max(cost, tall > 1.3 ? BLOCK : 6);
       // Деревья танк валит, поэтому для него они не преграда
@@ -1855,7 +1935,7 @@ export class World {
       const x = clamp(cx + Math.cos(a) * d, -PLAY + 2, PLAY - 2), z = clamp(cz + Math.sin(a) * d, -PLAY + 2, PLAY - 2);
       const [i, j] = this.navCell(x, z);
       if ((tank ? this.navTank : this.nav)[j * NAVN + i] === 0) {
-        const y = this.height(x, z);
+        const y = this.groundAt(x, z, this.height(x, z) + 0.8);
         if (!this.blockedAt(x, z, y, tank ? 2.2 : 0.5)) return [x, z];
       }
     }
@@ -1880,9 +1960,9 @@ export class World {
     for (const sg of this.trenchSegs) {
       ctx.beginPath(); ctx.moveTo(sg.ax + HALF, sg.az + HALF); ctx.lineTo(sg.bx + HALF, sg.bz + HALF); ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(40,36,32,0.78)';
     for (const c of this.colliders) {
-      if (c.top - c.y < 0.9) continue;
+      if (c.top - c.y < 0.9 && !c.floor) continue;
+      ctx.fillStyle = c.floor ? 'rgba(228,205,160,0.5)' : 'rgba(40,36,32,0.78)';
       if (c.kind === 0) {
         ctx.save();
         ctx.translate(c.x + HALF, c.z + HALF);

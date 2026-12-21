@@ -18,7 +18,7 @@ import { Assault } from './modes.js';
 import { Kits } from './elites.js';
 import { Horse, HorseRenderer } from './cavalry.js';
 import { ICONS } from './icons.js';
-import { TEAMS, CLASSES, CLASS_BY_ID, DIFFICULTY, NAMES, SQUAD_NAMES, SCORE, DEFAULT_SETTINGS, MATCH_LENGTH, rankFor, WEAPONS, GADGETS, SIGHTS, GRENADE_TYPES, MODE_NAMES, MODE_DESC, TIPS } from './config.js';
+import { TEAMS, dressTeams, CLASSES, CLASS_BY_ID, DIFFICULTY, NAMES, SQUAD_NAMES, SCORE, DEFAULT_SETTINGS, MATCH_LENGTH, rankFor, WEAPONS, GADGETS, SIGHTS, GRENADE_TYPES, MODE_NAMES, MODE_DESC, TIPS } from './config.js';
 import { clamp, lerp, angleDiff, yawTo, DEG, TAU, rand, pick, dirFromYawPitch, fmtTime, smoothstep } from './util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -145,7 +145,7 @@ class Game {
   initWeather() {
     const T = this.world.theme;
     this.wx = {
-      k: 0.15, to: 0.15, t: rand(50, 85), kind: T.weather === 'rain' ? 0 : T.weather === 'snow' ? 1 : 2,
+      k: 0.15, to: 0.15, t: rand(50, 85), kind: T.weather === 'rain' ? 0 : T.weather === 'snow' ? 1 : T.weather === 'sand' ? 3 : 2,
       skyTop: new THREE.Color(T.skyTop), skyHor: new THREE.Color(T.skyHorizon), fog: new THREE.Color(T.fog), sun: new THREE.Color(T.sun),
       cover: T.cloudCover ?? 0.45, wind: T.wind ?? (T.weather === 'rain' ? 1.25 : 1),
     };
@@ -159,7 +159,7 @@ class Game {
       const front = x.to < 0.4;
       x.to = front ? rand(0.7, 1) : rand(0, 0.18);
       x.t = front ? rand(75, 120) : rand(70, 110);
-      this.hud.announce([['Надвигается ливень', 'Дождь стихает'], ['Начинается метель', 'Метель стихает'], ['Опускается густой туман', 'Туман рассеивается']][x.kind][front ? 0 : 1], !front);
+      this.hud.announce([['Надвигается ливень', 'Дождь стихает'], ['Начинается метель', 'Метель стихает'], ['Опускается густой туман', 'Туман рассеивается'], ['Надвигается песчаная буря', 'Буря стихает']][x.kind][front ? 0 : 1], !front);
     }
     if (x.k !== x.to) {
       x.k += clamp(x.to - x.k, -dt / 28, dt / 28);
@@ -169,23 +169,26 @@ class Game {
   applyWeather() {
     const x = this.wx, T = this.world && this.world.theme;
     if (!x || !T || !this.scene) return;
-    const k = x.k, s = smoothstep(0.15, 1, k);
-    const fogMul = 0.8 + (x.kind === 2 ? 1.5 : 2.3) * Math.pow(k, 1.2);
-    this.scene.fog.near = T.fogNear * lerp(1.1, 0.35, k);
-    this.scene.fog.far = T.fogFar * lerp(1.08, 0.42, k);
+    const k = x.k, s = smoothstep(0.15, 1, k), sand = x.kind === 3;
+    const fogMul = 0.8 + (x.kind === 2 ? 1.5 : sand ? 4.6 : 2.3) * Math.pow(k, 1.2);
+    this.scene.fog.near = T.fogNear * lerp(1.1, sand ? 0.06 : 0.35, k);
+    this.scene.fog.far = T.fogFar * lerp(1.08, sand ? 0.24 : 0.42, k);
     this.sun.intensity = T.sunIntensity * 1.35 * (1 - 0.5 * s);
     this.hemi.intensity = T.hemiIntensity * 0.55 * (1 - 0.12 * s);
+    // В пыли небо перестаёт быть голубым — и рассеянный свет становится песочным
+    if (sand) { this.hemi.color.setHex(T.hemiSky).lerp(x.fog, s * 0.9); this.scene.environmentIntensity = 1 - 0.45 * s; }
     // Небо затягивает: облаков больше, солнце тускнеет, горизонт сливается с туманом
     const u = this.sky.material.uniforms;
-    u.uTop.value.copy(x.skyTop).lerp(_wc.copy(x.fog).multiplyScalar(0.8), s * 0.7);
-    u.uHorizon.value.copy(x.skyHor).lerp(x.fog, s * 0.85);
+    u.uTop.value.copy(x.skyTop).lerp(_wc.copy(x.fog).multiplyScalar(0.8), s * (sand ? 0.95 : 0.7));
+    u.uHorizon.value.copy(x.skyHor).lerp(x.fog, s * (sand ? 1 : 0.85));
     u.uSun.value.copy(x.sun).multiplyScalar(1 - 0.85 * s);
-    u.uCover.value = x.cover - 0.25 * s;
+    u.uCover.value = x.cover + (sand ? 0.3 : -0.25) * s;
     this.gfx.wind.value = x.wind * (0.85 + 0.9 * s);
-    if (this.effects && this.effects.weather) this.effects.weather.setIntensity(x.kind === 2 ? 0.55 + 0.45 * s : lerp(0.42, 1, k), 1 + 1.4 * s);
+    if (this.effects && this.effects.weather) this.effects.weather.setIntensity(x.kind === 2 ? 0.55 + 0.45 * s : sand ? 0.06 + 0.94 * s : lerp(0.42, 1, k), 1 + 1.4 * s);
+    if (this.effects) this.effects.veil = sand ? s : 0;
     if (this.post) this.post.setWeather(fogMul, 1 - 0.7 * s, 1);
     // В тумане и ливне боты замечают врага с меньшего расстояния
-    this.viewK = 1 - 0.42 * s;
+    this.viewK = 1 - (sand ? 0.55 : 0.42) * s;
   }
   // Объекты без нормалей в G-буфере (небо, частицы, трава, листва с прозрачными краями) — на отдельный слой
   markLayers() {
@@ -281,6 +284,7 @@ class Game {
     this.wx = null;
     const scene = (this.scene = new THREE.Scene());
     const T = THEMES[def.theme];
+    dressTeams(def.theme);
     this.world = new World(def, this.quality, this.gfx);
     scene.add(this.world.group);
     scene.fog = new THREE.Fog(T.fog, T.fogNear, T.fogFar);
@@ -303,7 +307,7 @@ class Game {
     pm.dispose();
     scene.environment = this.envRT.texture;
     this.viewmodel.setEnv(this.world, this.envRT.texture);
-    this.effects = new Effects(scene, this.quality, T.weather, def.theme === 'winter');
+    this.effects = new Effects(scene, this.quality, T.weather, def.theme);
     this.effects.world = this.world;
     this.gfx.wind.value = T.wind ?? (T.weather === 'rain' ? 1.25 : 1);
     // Разрушения: обломки, пыль и звук; штабель снарядов детонирует с задержкой
@@ -761,9 +765,17 @@ class Game {
       c.fillStyle = s.squad ? '#7dff8a' : 'rgba(95,180,255,0.85)';
       c.beginPath(); c.arc(x, y, s.squad ? 4 : 3, 0, TAU); c.fill();
     }
-    // Точки высадки
-    for (const o of this.deployOpts || []) {
-      const [x, y] = toS(o.x, o.z);
+    // Точки высадки. Техника у штаба стоит рядом: кружки раздвигаем, чтобы подписи не налезали друг на друга
+    const opts = this.deployOpts || [], near = [];
+    for (const o of opts) { [o.sx, o.sy] = toS(o.x, o.z); if (o.kind !== 'flag') near.push(o); }
+    for (let n = 0; n < 12; n++) for (const a of near) for (const b of near) {
+      const dx = b.sx - a.sx, dy = b.sy - a.sy;
+      if (a === b || dx < 0 || (dx === 0 && opts.indexOf(b) < opts.indexOf(a)) || dx > 50 || Math.abs(dy) > 34) continue;
+      const push = (50 - dx) / 2, ka = a.kind === 'hq' ? 0 : b.kind === 'hq' ? 2 : 1;
+      a.sx -= push * ka; b.sx += push * (2 - ka);
+    }
+    for (const o of opts) {
+      const x = o.sx, y = o.sy;
       const sel = this.deploySel && o.kind === this.deploySel.kind && o.label === this.deploySel.label;
       c.strokeStyle = sel ? '#ffd45c' : 'rgba(255,255,255,0.75)';
       c.lineWidth = sel ? 4 : 2;
@@ -782,8 +794,7 @@ class Game {
     const mx = e.clientX - X.r.left, my = e.clientY - X.r.top;
     let best = null, bd = 40;
     for (const o of this.deployOpts) {
-      const [x, y] = this.deployToS(o.x, o.z);
-      const d = Math.hypot(mx - x, my - y);
+      const d = Math.hypot(mx - (o.sx ?? 1e9), my - (o.sy ?? 1e9));
       if (d < bd) { bd = d; best = o; }
     }
     if (best) { this.deploySel = best; this.audio.ui(); this.updateDeploy(); this.drawDeployMap(); }

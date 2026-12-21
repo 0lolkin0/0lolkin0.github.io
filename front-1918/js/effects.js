@@ -199,9 +199,9 @@ class Weather {
   constructor(type) {
     this.type = type;
     // Снег и дождь — густые; листопад — редкие крупные листья
-    const flake = type === 'snow' || type === 'leaves';
+    const flake = type === 'snow' || type === 'leaves' || type === 'sand';
     // Запас частиц — на ливень и метель; в обычную погоду рисуется только часть (setIntensity)
-    const n = type === 'snow' ? 2100 : type === 'leaves' ? 380 : 1600;
+    const n = type === 'snow' ? 2100 : type === 'leaves' ? 380 : type === 'sand' ? 1900 : 1600;
     this.n = n; this.act = n;
     this.box = flake ? [36, 18] : [32, 16];
     this.p = new Float32Array(n * 3);
@@ -210,7 +210,7 @@ class Weather {
       this.p[i * 3] = rand(-this.box[0], this.box[0]);
       this.p[i * 3 + 1] = rand(-this.box[1], this.box[1]);
       this.p[i * 3 + 2] = rand(-this.box[0], this.box[0]);
-      this.v[i] = type === 'snow' ? rand(0.9, 1.7) : type === 'leaves' ? rand(0.5, 1.2) : rand(13, 17);
+      this.v[i] = type === 'snow' ? rand(0.9, 1.7) : type === 'leaves' ? rand(0.5, 1.2) : type === 'sand' ? rand(-0.5, 0.5) : rand(13, 17);
     }
     const g = new THREE.BufferGeometry();
     if (flake) {
@@ -232,6 +232,7 @@ class Weather {
       }
       this.obj = new THREE.Points(g, new THREE.PointsMaterial(type === 'leaves'
         ? { size: 0.2, map: new THREE.CanvasTexture(cv), transparent: true, alphaTest: 0.3, depthWrite: false, color: 0xc98a2e, opacity: 0.95 }
+        : type === 'sand' ? { size: 0.075, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, color: 0xe6c896, opacity: 0.8 }
         : { size: 0.14, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, color: 0xffffff, opacity: 0.9 }));
     } else {
       this.attr = new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage);
@@ -254,13 +255,14 @@ class Weather {
   }
   update(dt, cam) {
     this.t += dt;
-    const [bx, by] = this.box, p = this.p, a = this.attr.array, snow = this.type === 'snow' || this.type === 'leaves', leaf = this.type === 'leaves';
+    const [bx, by] = this.box, p = this.p, a = this.attr.array, snow = this.type !== 'rain', leaf = this.type === 'leaves', sand = this.type === 'sand';
     const wd = this.wind, slant = 0.1 * wd;
     for (let i = 0; i < this.act; i++) {
       let y = p[i * 3 + 1] - this.v[i] * dt;
-      if (y < -by) y += by * 2;
+      if (y < -by) y += by * 2; else if (y > by) y -= by * 2;
       p[i * 3 + 1] = y;
-      if (leaf) { p[i * 3] += (0.5 * wd + Math.sin(this.t * 1.3 + i) * 1.1) * dt; p[i * 3 + 2] += Math.cos(this.t * 0.9 + i * 1.7) * 0.7 * dt; }
+      if (sand) { p[i * 3] += (2.2 + (i % 7) * 0.5) * wd * wd * dt; p[i * 3 + 1] += Math.sin(this.t * 2.1 + i) * 0.5 * dt; p[i * 3 + 2] += Math.sin(this.t * 1.1 + i * 0.7) * 0.8 * wd * dt; }
+      else if (leaf) { p[i * 3] += (0.5 * wd + Math.sin(this.t * 1.3 + i) * 1.1) * dt; p[i * 3 + 2] += Math.cos(this.t * 0.9 + i * 1.7) * 0.7 * dt; }
       else if (snow) p[i * 3] += (Math.sin(this.t * 0.8 + i) * 0.4 + (wd - 1) * 2.2) * dt;
       else p[i * 3] += 1.5 * wd * dt;
       // Держим частицы вокруг камеры
@@ -284,7 +286,7 @@ const COL = (h) => new THREE.Color(h);
 const C = {
   fire1: COL(0xffc46a), fire2: COL(0xff7a2a), smoke: COL(0x4a4540), smokeL: COL(0x8a857c), dirt: COL(0x4a3a2a), dirtL: COL(0x7a6650),
   snow: COL(0xe8edf2), stone: COL(0x9a958c), wood: COL(0x8a6a48), spark: COL(0xffd890), blood: COL(0x7a1010), flash: COL(0xffe0a0),
-  sand: COL(0xb09a6a), flare: COL(0xff5040), flareCore: COL(0xffffff), dust: COL(0xa49a88),
+  sand: COL(0xb09a6a), sandD: COL(0xa8814f), sandL: COL(0xd3b07c), sandV: COL(0xe2c79a), flare: COL(0xff5040), flareCore: COL(0xffffff), dust: COL(0xa49a88),
   gas: COL(0xa9ad4e), gas2: COL(0x8e9a44), smokeW: COL(0xc9cac6), smokeW2: COL(0xaeb0ac),
 };
 
@@ -359,10 +361,13 @@ class Debris {
 }
 
 export class Effects {
-  constructor(scene, quality, weather, winter) {
+  constructor(scene, quality, weather, theme) {
     this.scene = scene;
     this.q = quality;
-    this.winter = winter;
+    const winter = theme === 'winter', sandy = theme === 'desert';
+    // Земля, пыль и комья — в цвет карты: снег, песок или грунт
+    this.G = winter ? { dirt: C.snow, light: C.snow, dust: C.snow, clod: 0x4a4038 } : sandy ? { dirt: C.sandD, light: C.sandL, dust: C.sandL, clod: 0x9a784c } : { dirt: C.dirt, light: C.dirtL, dust: C.dust, clod: 0x4b3a2a };
+    this.veil = 0; this.veilT = 0;
     this.normal = new Particles(quality >= 2 ? 3000 : 1800, false);
     this.add = new Particles(quality >= 2 ? 1400 : 900, true);
     scene.add(this.normal.points, this.add.points);
@@ -420,18 +425,18 @@ export class Effects {
       A.spawn(x, y + 0.6 * s, z, Math.cos(a) * rand(2, 6) * s, rand(1, 6) * s * u, Math.sin(a) * rand(2, 6) * s,
         rand(1.6, 3.2) * s, 1.8, rand(0.25, 0.45), i % 2 ? C.fire1 : C.fire2, 0.95, -2, 3);
     }
-    const dirt = this.winter ? C.snow : C.dirt;
+    const dirt = this.G.dirt;
     // Тяжёлые комья земли и камни разлетаются и катятся
     const nChunks = Math.round((this.q >= 2 ? 16 : 8) * Math.min(2, s));
     for (let i = 0; i < nChunks; i++) {
       const a = Math.random() * TAU, sp = rand(2.5, 8) * s, sz = rand(0.07, 0.2) * Math.sqrt(s);
       const stone = Math.random() < 0.25;
       this.debris.spawn(x + Math.cos(a) * 0.4, y + 0.4, z + Math.sin(a) * 0.4, Math.cos(a) * sp, rand(5, 12) * s, Math.sin(a) * sp,
-        sz, sz * rand(0.6, 1), sz * rand(0.7, 1.1), stone ? 0x6d6a62 : this.winter ? 0x4a4038 : 0x4b3a2a, rand(7, 11));
+        sz, sz * rand(0.6, 1), sz * rand(0.7, 1.1), stone ? 0x6d6a62 : this.G.clod, rand(7, 11));
     }
     for (let i = 0; i < 28; i++) {
       const a = Math.random() * TAU, sp = rand(2, 8) * s;
-      Nn.spawn(x, y + 0.3, z, Math.cos(a) * sp, rand(5, 15) * s, Math.sin(a) * sp, rand(0.2, 0.55) * s, 0.2, rand(1.0, 1.9), i % 3 ? dirt : C.dirtL, 1, 17, 0.3);
+      Nn.spawn(x, y + 0.3, z, Math.cos(a) * sp, rand(5, 15) * s, Math.sin(a) * sp, rand(0.2, 0.55) * s, 0.2, rand(1.0, 1.9), i % 3 ? dirt : this.G.light, 1, 17, 0.3);
     }
     for (let i = 0; i < 12; i++) {
       const a = Math.random() * TAU, sp = rand(0.5, 2.5) * s;
@@ -440,7 +445,7 @@ export class Effects {
     }
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * TAU;
-      Nn.spawn(x, y + 0.3, z, Math.cos(a) * 7 * s, 0.4, Math.sin(a) * 7 * s, 1.5 * s, 2.5, 1.6, this.winter ? C.snow : C.dust, 0.45, 0, 2.2);
+      Nn.spawn(x, y + 0.3, z, Math.cos(a) * 7 * s, 0.4, Math.sin(a) * 7 * s, 1.5 * s, 2.5, 1.6, this.G.dust, 0.45, 0, 2.2);
     }
   }
   airburst(x, y, z) {
@@ -451,7 +456,7 @@ export class Effects {
   impact(x, y, z, nx, ny, nz, mat) {
     const N = this.normal;
     let col = C.dirt, light = C.dirtL, sparks = 0;
-    if (mat === 'dirt') { col = this.winter ? C.snow : C.dirt; light = this.winter ? C.snow : C.dirtL; }
+    if (mat === 'dirt') { col = this.G.dirt; light = this.G.light; }
     else if (mat === 'stone') { col = C.stone; light = C.dust; sparks = 1; }
     else if (mat === 'wood') { col = C.wood; light = C.dust; }
     else if (mat === 'metal') { col = C.smokeL; light = C.stone; sparks = 4; }
@@ -530,7 +535,7 @@ export class Effects {
   }
   // Пыль из-под гусениц и колёс
   dust(x, y, z, s = 1) {
-    this.normal.spawn(x, y, z, rand(-0.5, 0.5), rand(0.4, 1.1), rand(-0.5, 0.5), rand(0.8, 1.4) * s, 2.2, rand(1, 1.8), this.winter ? C.snow : C.dust, 0.26, -0.1, 0.8);
+    this.normal.spawn(x, y, z, rand(-0.5, 0.5), rand(0.4, 1.1), rand(-0.5, 0.5), rand(0.8, 1.4) * s, 2.2, rand(1, 1.8), this.G.dust, 0.26, -0.1, 0.8);
   }
   // Клуб газа или дыма внутри облака радиуса r
   cloudPuff(type, x, y, z, r) {
@@ -555,6 +560,15 @@ export class Effects {
       } else L.l.intensity = 0;
     }
     if (this.weather) this.weather.update(dt, cam);
+    // Песчаная буря: по ветру несутся полупрозрачные полотнища пыли
+    if (this.veil > 0.02 && this.world) {
+      this.veilT -= dt * (0.35 + this.veil);
+      while (this.veilT <= 0) {
+        this.veilT += 0.11;
+        const x = cam.x + rand(-26, 12), z = cam.z + rand(-22, 22), v = 7 + this.veil * 9;
+        this.normal.spawn(x, this.world.height(x, z) + rand(0.3, 3.6), z, v * rand(0.7, 1.2), rand(-0.1, 0.4), rand(-1, 1), rand(4, 8), 0.7, rand(1.4, 2.4), Math.random() < 0.5 ? C.sandL : C.sandV, 0.05 + 0.16 * this.veil, 0, 0);
+      }
+    }
     for (const e of this.emitters) {
       e.acc = (e.acc || 0) + dt * e.rate;
       while (e.acc > 1) { e.acc -= 1; this.smokePuff(e.x, e.y, e.z, e.size || 1, true); }

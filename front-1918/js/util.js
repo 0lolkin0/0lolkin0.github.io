@@ -117,6 +117,32 @@ function rawOf(geo) {
   RAW.set(geo, r);
   return r;
 }
+function rockGeo(k, detail) {
+  const r = rng(913 + k * 77), nz = new Noise2D(31 + k), cuts = [], g = new THREE.IcosahedronGeometry(1, detail), P = g.attributes.position, N = new Map();
+  for (let i = 0; i < 9; i++) { const y = r.range(-0.5, 1), a = r() * TAU, q = Math.sqrt(1 - y * y); cuts.push([Math.cos(a) * q, y, Math.sin(a) * q, r.range(0.62, 0.88)]); }
+  for (let i = 0; i < P.count; i++) {
+    let x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+    const s = 1 + nz.fbm(x * 1.4 + z * 0.9 + 5, y * 1.4 - z * 1.1, 3) * 0.16;
+    x *= s; y *= s; z *= s;
+    for (const [a, b, c, d] of cuts) { const e = x * a + y * b + z * c - d; if (e > 0) { x -= a * e * 0.94; y -= b * e * 0.94; z -= c * e * 0.94; } }
+    P.setXYZ(i, x, y, z);
+  }
+  // Нормали: грани сглажены, но на рёбрах излом остаётся
+  const key = (i) => Math.round(P.getX(i) * 1e4) + '_' + Math.round(P.getY(i) * 1e4) + '_' + Math.round(P.getZ(i) * 1e4);
+  g.computeVertexNormals();
+  const F = g.attributes.normal;
+  for (let i = 0; i < P.count; i++) { const q = key(i); if (!N.has(q)) N.set(q, []); N.get(q).push([F.getX(i), F.getY(i), F.getZ(i)]); }
+  const out = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) {
+    const fx = F.getX(i), fy = F.getY(i), fz = F.getZ(i);
+    let x = 0, y = 0, z = 0;
+    for (const n of N.get(key(i))) if (n[0] * fx + n[1] * fy + n[2] * fz > 0.72) { x += n[0]; y += n[1]; z += n[2]; }
+    const l = Math.hypot(x, y, z) || 1;
+    out[i * 3] = x / l; out[i * 3 + 1] = y / l; out[i * 3 + 2] = z / l;
+  }
+  g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
+  return g;
+}
 export class GeoBuilder {
   constructor() { this.pos = []; this.norm = []; this.col = []; this.uv = []; this.idx = []; }
   get vertexCount() { return this.pos.length / 3; }
@@ -182,8 +208,9 @@ export class GeoBuilder {
     return this.add(g, GeoBuilder.mat(x, y, z, 0, 0, 0, r * sx, r * sy, r * sz), color, 0.03);
   }
   rock(r, x, y, z, color, sx = 1, sy = 1, sz = 1, ry = 0) {
-    const g = prim('dodeca', () => new THREE.DodecahedronGeometry(1, 0));
-    return this.add(g, GeoBuilder.mat(x, y, z, 0.3, ry, 0.2, r * sx, r * sy, r * sz), color, 0.1);
+    // Валун: у шара срезаны бока случайными плоскостями и добавлены неровности; пять разных форм
+    const k = Math.abs(Math.round(x * 7.3 + z * 3.1)) % 5, d = GeoBuilder.low || r < 0.3 ? 1 : r < 0.75 ? 2 : 3;
+    return this.add(prim('rock' + k + d, () => rockGeo(k, d)), GeoBuilder.mat(x, y, z, 0.12, ry, 0.08, r * sx * 1.12, r * sy * 1.12, r * sz * 1.12), color, 0.1);
   }
   build() {
     const g = new THREE.BufferGeometry();

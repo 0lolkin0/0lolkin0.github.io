@@ -39,6 +39,12 @@ export class ViewModel {
     this.hemi.color.setHex(T.hemiSky); this.hemi.groundColor.setHex(T.hemiGround);
     this.dir.color.setHex(T.sun);
     this.scene.environment = envMap || null;
+    // Рукава — по форме театра: на другой карте модели рук собираются заново
+    if (this.theme !== world.def.theme) {
+      this.theme = world.def.theme;
+      for (const k in this.models) { this.scene.remove(this.models[k]); this.models[k].traverse((o) => { if (o.geometry && o.geometry !== this.flashGeo) o.geometry.dispose(); }); }
+      this.models = {}; this.cur = null;
+    }
   }
   build(team, wid, optic) {
     const g = new THREE.Group();

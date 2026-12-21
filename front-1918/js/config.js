@@ -12,6 +12,22 @@ export const TEAMS = [
   },
 ];
 
+// Форма и окраска техники под театр военных действий: в пустыне — песочная, в горах — выгоревшая с белёными касками
+const DRESS = {
+  winter: [
+    { uniform: 0x8b8268, uniformDark: 0x665d45, puttee: 0x7b735a, helmetColor: 0x9c9a8c, tank: 0x8f8f82, tankDark: 0x5d5d54 },
+    { uniform: 0x757b7c, uniformDark: 0x535858, puttee: 0x62686a, helmetColor: 0xa3a8a8, tank: 0x858c8c, tankDark: 0x545a5b },
+  ],
+  desert: [
+    { uniform: 0xb3965f, uniformDark: 0x8b7245, puttee: 0x9f8656, helmetColor: 0xa48a58, tank: 0xb0925c, tankDark: 0x7e673f },
+    { uniform: 0x8b8a70, uniformDark: 0x666552, puttee: 0x77765f, helmetColor: 0x7f7d63, tank: 0x948b6a, tankDark: 0x656049 },
+  ],
+};
+const BASE_DRESS = TEAMS.map((t) => ({ ...t }));
+export function dressTeams(theme) {
+  TEAMS.forEach((t, i) => { for (const k of ['uniform', 'uniformDark', 'puttee', 'helmetColor', 'tank', 'tankDark']) t[k] = ((DRESS[theme] || [])[i] || BASE_DRESS[i])[k]; });
+}
+
 // Разброс — в градусах (половина угла конуса). Урон: [вблизи, вдали], спад между fall[0] и fall[1] метров
 export const WEAPONS = {
   smg: {

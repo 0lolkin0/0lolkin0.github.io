@@ -27,6 +27,15 @@ export const THEMES = {
     stone: 0x8f8a7c, brick: 0x8a6650, roof: 0x5a4332, wood: 0x6b5238, woodDark: 0x4a3826, canvas: 0x8f8668,
     leaves: [0x4f7a32, 0x64883a, 0x7d8f3a, 0xa08a34], water: 0x3f4d48, weather: 'leaves', wind: 0.8, fogDensity: 0.0075,
   },
+  // Послеполуденная пустыня: глубокое небо, пыльный горизонт, жёсткие тени; временами налетает песчаная буря
+  desert: {
+    skyTop: 0x3f78b4, skyHorizon: 0xe9d6b2, fog: 0xdcc59a, fogNear: 55, fogFar: 360,
+    cloudLight: 0xfff8ea, cloudDark: 0xd8c6a6, cloudCover: 0.66,
+    sun: 0xffe9c4, sunIntensity: 2.7, sunDir: [0.56, 0.56, -0.4], hemiSky: 0xbfd4e6, hemiGround: 0xa9824f, hemiIntensity: 1.2,
+    grass: 0xd0a96e, grass2: 0xc2955b, mud: 0xa47c4b, mud2: 0x8f6c46, dark: 0x6b4f33, road: 0xa88860,
+    stone: 0xb59c74, brick: 0xa8764e, roof: 0x8a5a3c, wood: 0x7b5f41, woodDark: 0x54402c, canvas: 0xc2b189,
+    leaves: [0x6d8a3e, 0x7e9446, 0x86904a], water: 0x5f8a8c, weather: 'sand', wind: 1.2, fogDensity: 0.0042,
+  },
 };
 
 // Зигзаг окопа поперёк карты
@@ -232,6 +241,7 @@ export const MAPS = {
   forest: {
     id: 'forest', name: 'Туманный лес', theme: 'forest', place: 'Приграничье, рассвет, сентябрь 1918',
     desc: 'Рассвет в старом лесу: охотничий дом, лагерь, вышка на перекрёстке и укреплённая высота в центре.',
+    sectors: [['A'], ['B'], ['C'], ['D', 'E']], // в лесу бьются накоротке: две точки разом атакующим не удержать
     noiseAmp: 3.6, mud: 0.35,
     hills: [
       { x: 0, z: 0, r: 34, h: 6.5 }, { x: -90, z: 20, r: 40, h: 6 }, { x: 90, z: -20, r: 40, h: 6 },
@@ -303,5 +313,92 @@ export const MAPS = {
     rocks: 24, stumps: 60, fallen: 26,
     puddles: 0.2,
   },
+};
+MAPS.desert = {
+  id: 'desert', name: 'Сухое русло', theme: 'desert', place: 'Ближневосточный фронт, весна 1918',
+  desc: 'Долина пересохшей реки: колодец в пальмовой роще, караван-сарай, глинобитное селение, древние колонны и полустанок. Налетают песчаные бури.',
+  noiseAmp: 2.4, dunes: 3.4,
+  hills: [
+    { x: 0, z: 0, r: 30, h: 2.6 }, { x: -58, z: -46, r: 26, h: 3.2 }, { x: 122, z: 20, r: 34, h: 6 }, { x: -122, z: -10, r: 34, h: 6 },
+    { x: 118, z: 108, r: 34, h: 7 }, { x: -118, z: -122, r: 30, h: 6 },
+  ],
+  hq: [{ x: 0, z: 124, yaw: 0 }, { x: 0, z: -124, yaw: P }],
+  tankSpawn: [{ x: 19, z: 117, yaw: 0 }, { x: -19, z: -117, yaw: P }],
+  flags: [
+    { id: 'A', name: 'Колодец', x: -62, z: 64, r: 15 },
+    { id: 'B', name: 'Караван-сарай', x: 60, z: 40, r: 15 },
+    { id: 'C', name: 'Селение', x: 0, z: 0, r: 17 },
+    { id: 'D', name: 'Развалины', x: -58, z: -46, r: 15 },
+    { id: 'E', name: 'Полустанок', x: 60, z: -68, r: 15 },
+  ],
+  pads: [{ x: 61, z: -69, w: 46, d: 18, m: 9 }, { x: 0, z: 0, w: 40, d: 40, m: 16 }],
+  // Русло тянется с запада на юго-восток, железная дорога — за северными точками
+  wadi: { pts: [[-150, 6], [-112, 22], [-84, 30], [-52, 28], [-30, 38], [-4, 48], [18, 66], [38, 76], [66, 76], [96, 84], [150, 74]], w: 9.5, d: 2.3 },
+  oasis: { x: -62, z: 66, r: 38 },
+  rails: [{
+    pts: [[150, -46], [112, -62], [84, -75], [60, -82], [20, -89], [-40, -91], [-100, -84], [-150, -70]], poles: -1,
+    cars: [
+      { t: 'loco', x: 45, z: -85 }, { t: 'box', x: 45, z: -85, d: -12.2, red: true }, { t: 'flat', x: 45, z: -85, d: -20.2 }, { t: 'box', x: 45, z: -85, d: -28.2 },
+      { t: 'box', x: 100, z: -67, off: 4.6, turn: 0.55, burnt: true }, { t: 'flat', x: -46, z: -91 }, { t: 'box', x: -46, z: -91, d: 9, off: 3.8, turn: -0.5, tilt: 0.12, red: true },
+    ],
+  }],
+  roads: [
+    [[2, 140], [8, 104], [10, 76], [6, 50], [2, 22], [0, 0], [-4, -24], [-6, -56], [-2, -90], [-4, -140]],
+    [[10, 76], [-24, 70], [-62, 64]],
+    [[6, 50], [30, 42], [47, 40]],
+    [[-4, -24], [-30, -34], [-58, -46]],
+    [[-6, -56], [24, -62], [60, -68]],
+    [[60, -68], [92, -50], [112, -8], [100, 30], [73, 40]],
+  ],
+  trenches: [
+    { pts: zigzag(104, -66, 66, 13, 2.5), side: -1 },
+    { pts: zigzag(-105, -66, 66, 13, 2.5, 1), side: 1 },
+    { pts: [[-30, 19], [-19, 23], [-8, 21]], side: -1 }, { pts: [[30, -19], [19, -23], [8, -21]], side: 1 },
+  ],
+  wires: [
+    ...wireLine(93, [[-62, -28], [24, 60]]), ...wireLine(-77, [[-30, 14]]),
+    { pts: [[-38, -8], [-30, -14]] }, { pts: [[34, 14], [28, 22]] }, { pts: [[-40, 52], [-34, 60]] },
+  ],
+  structures: [
+    // A — колодец в пальмовой роще, стоянка кочевников
+    { t: 'well', x: -66, z: 60 }, { t: 'blacktent', x: -74, z: 70, yaw: 0.5 }, { t: 'blacktent', x: -57, z: 77, yaw: -0.3 }, { t: 'blacktent', x: -52, z: 54, yaw: 1.7 },
+    { t: 'pots', x: -69, z: 63 }, { t: 'pots', x: -55, z: 61 }, { t: 'cart', x: -48, z: 68, yaw: 0.6 }, { t: 'awning', x: -72, z: 54, yaw: 2.4 },
+    { t: 'adobe', x: -86, z: 60, yaw: 0.35, w: 6.5, d: 5.5, h: 3.1, stairs: true }, { t: 'sandbags', x: -62, z: 50, yaw: 0.1, len: 6 }, { t: 'sandbags', x: -44, z: 60, yaw: 1.4, len: 5 },
+    // B — караван-сарай
+    { t: 'caravan', x: 60, z: 40, yaw: 0 }, { t: 'sandbags', x: 60, z: 60, yaw: 0, len: 6 }, { t: 'sandbags', x: 56, z: 20, yaw: 0.1, len: 6 }, { t: 'crates', x: 80, z: 34 }, { t: 'cart', x: 42, z: 55, yaw: 1.1 },
+    { t: 'adobe', x: 84, z: 56, yaw: -0.3, w: 6, d: 6, h: 3.2, ruin: 0.6 },
+    // C — селение вокруг рыночной площади
+    { t: 'adobe', x: -14, z: 11, yaw: 0.08, w: 8, d: 7, h: 3.4, stairs: true, white: true }, { t: 'adobe', x: 14, z: 12, yaw: -0.12, w: 7, d: 8, h: 3.3, stairs: true },
+    { t: 'adobe', x: -17, z: -8, yaw: 0.14, w: 7, d: 7, h: 3.2, dome: true, white: true }, { t: 'adobe', x: 17, z: -7, yaw: 0.05, w: 8, d: 6.5, h: 3.4, stairs: true, white: true },
+    { t: 'adobe', x: -29, z: 3, yaw: -0.2, w: 6, d: 6, h: 3.1, ruin: 0.55 }, { t: 'adobe', x: 30, z: 4, yaw: 0.24, w: 6.5, d: 6, h: 3.1, stairs: true },
+    { t: 'adobe', x: -9, z: -26, yaw: -0.06, w: 7, d: 6, h: 3.2, ruin: 0.5 }, { t: 'adobe', x: 12, z: -30, yaw: 0.1, w: 6.5, d: 6, h: 3.2, stairs: true },
+    { t: 'adobe', x: 8, z: 33, yaw: 0.12, w: 7, d: 6, h: 3.2, ruin: 0.5, white: true }, { t: 'adobe', x: -14, z: 32, yaw: -0.1, w: 6, d: 6, h: 3.1, dome: true },
+    { t: 'watch', x: -30, z: -17, yaw: 0.1 },
+    { t: 'awning', x: -5, z: 7, yaw: 2.9, color: 0 }, { t: 'awning', x: 6, z: 6, yaw: 3.3, color: 2 }, { t: 'awning', x: 6, z: -8, yaw: 0.2, color: 3 }, { t: 'awning', x: -7, z: -8, yaw: -0.2, color: 0 },
+    { t: 'pots', x: 9, z: -1 }, { t: 'cart', x: -9, z: 1, yaw: 0.5 }, { t: 'well', x: 4, z: -15 }, { t: 'crates', x: 22, z: 22 },
+    { t: 'wall', x: -22, z: 22, yaw: 0.1, len: 8, h: 1.3 }, { t: 'wall', x: 25, z: -18, yaw: 0.3, len: 8, h: 1.3 },
+    { t: 'sandbags', x: 0, z: 22, yaw: 0, len: 5 }, { t: 'sandbags', x: 1, z: -22, yaw: 0, len: 5 },
+    // D — развалины храма
+    { t: 'temple', x: -58, z: -46, yaw: 0.32 }, { t: 'sandbags', x: -46, z: -32, yaw: 0.4, len: 5 }, { t: 'sandbags', x: -72, z: -58, yaw: 0.4, len: 5 }, { t: 'crates', x: -44, z: -52 },
+    { t: 'wall', x: -76, z: -36, yaw: 1.2, len: 9, h: 1.2 }, { t: 'blacktent', x: -42, z: -64, yaw: 0.2 },
+    // E — полустанок
+    { t: 'platform', x: 61.6, z: -77.6, yaw: -0.22, w: 18, d: 3.6 }, { t: 'adobe', x: 47, z: -66, yaw: -0.12, w: 9, d: 6.5, h: 3.5, stairs: true, white: true },
+    { t: 'waterTower', x: 38, z: -79, yaw: 2.97 }, { t: 'crates', x: 66, z: -72 }, { t: 'crates', x: 74, z: -66 }, { t: 'sandbags', x: 60, z: -58, yaw: 0, len: 6 }, { t: 'sandbags', x: 76, z: -74, yaw: 1.2, len: 5 },
+    { t: 'shells', x: 54, z: -72 }, { t: 'adobe', x: 82, z: -58, yaw: 0.4, w: 6, d: 5.5, h: 3.1, ruin: 0.5 },
+    // Разное
+    { t: 'gun', x: -26, z: 62, yaw: 0.6, wreck: true }, { t: 'gun', x: 28, z: -46, yaw: 2.6, wreck: true }, { t: 'tankwreck', x: 34, z: 60, yaw: 1.9 }, { t: 'tankwreck', x: -32, z: -58, yaw: -0.8 },
+    { t: 'adobe', x: 102, z: 8, yaw: 0.5, w: 6.5, d: 6, h: 3.2, stairs: true }, { t: 'adobe', x: -102, z: -12, yaw: -0.5, w: 6.5, d: 6, h: 3.2, stairs: true },
+    { t: 'sandbags', x: 92, z: 62, yaw: 0, len: 6 }, { t: 'sandbags', x: -92, z: -62, yaw: 0, len: 6 }, { t: 'sandbags', x: -30, z: 46, yaw: 0.3, len: 5 }, { t: 'sandbags', x: 36, z: -36, yaw: -0.3, len: 5 },
+  ],
+  craters: { count: 60, zMin: -92, zMax: 92 },
+  trees: [
+    { type: 'palm', count: 40, xMin: -92, xMax: -36, zMin: 38, zMax: 98 }, { type: 'palm', count: 8, xMin: -40, xMax: 40, zMin: -36, zMax: 42 },
+    { type: 'palm', count: 9, xMin: 40, xMax: 96, zMin: 14, zMax: 70 }, { type: 'palm', count: 8, xMin: 30, xMax: 96, zMin: -72, zMax: -42 },
+    { type: 'palm', count: 10, zMin: 108, zMax: 141 }, { type: 'palm', count: 10, zMin: -141, zMax: -108 }, { type: 'palm', count: 14, xMin: -141, xMax: -90, zMin: -10, zMax: 50 },
+    { type: 'cactus', count: 16, xMin: -44, xMax: 44, zMin: -44, zMax: 46 }, { type: 'cactus', count: 14, xMin: -100, xMax: 100, zMin: -100, zMax: 100 },
+    { type: 'bush', count: 60 }, { type: 'bush', count: 30, xMin: -96, xMax: -34, zMin: 34, zMax: 100 }, { type: 'dead', count: 10, zMin: -80, zMax: 80 },
+  ],
+  rocks: 60, stumps: 0, fallen: 0,
+  puddles: 0,
 };
 export const MAP_LIST = Object.values(MAPS);

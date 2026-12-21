@@ -81,8 +81,9 @@ function colorField(size, seed, pal, opts = {}) {
   return [cv, c, n1];
 }
 function speckle(c, size, r, n, colors, rmin, rmax, alpha = 1) {
-  for (let i = 0; i < n; i++) {
-    const x = r() * size, y = r() * size, rad = rmin + r() * (rmax - rmin);
+  const K = size / 512; // размеры заданы для текстуры 512: на других уровнях детализации пятна той же величины
+  for (let i = 0; i < n / K; i++) {
+    const x = r() * size, y = r() * size, rad = (rmin + r() * (rmax - rmin)) * K;
     c.globalAlpha = alpha * (0.5 + r() * 0.5);
     c.fillStyle = colors[Math.floor(r() * colors.length)];
     wrapDraw(size, x, y, rad + 2, (px, py) => { c.beginPath(); c.arc(px, py, rad, 0, Math.PI * 2); c.fill(); });
@@ -90,13 +91,14 @@ function speckle(c, size, r, n, colors, rmin, rmax, alpha = 1) {
   c.globalAlpha = 1;
 }
 function strokes(c, size, r, n, colors, lmin, lmax, wid, angSpread, alpha = 0.7) {
+  const K = size / 512;
   c.lineCap = 'round';
   for (let i = 0; i < n; i++) {
-    const x = r() * size, y = r() * size, len = lmin + r() * (lmax - lmin);
+    const x = r() * size, y = r() * size, len = (lmin + r() * (lmax - lmin)) * K;
     const a = -Math.PI / 2 + (r() - 0.5) * angSpread * 2;
     c.strokeStyle = colors[Math.floor(r() * colors.length)];
     c.globalAlpha = alpha * (0.5 + r() * 0.5);
-    c.lineWidth = wid * (0.6 + r() * 0.8);
+    c.lineWidth = wid * K * (0.6 + r() * 0.8);
     wrapDraw(size, x, y, len + 2, (px, py) => { c.beginPath(); c.moveTo(px, py); c.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len); c.stroke(); });
   }
   c.globalAlpha = 1;
@@ -140,6 +142,65 @@ const TERRAIN_RECIPES = {
     const [cv, c] = colorField(size, seed, [hex(0x8d8984), hex(0xd6dce1), hex(0x6f6256)], { patch: 0.8 });
     const r = rng(seed + 17);
     speckle(c, size, r, size, ['#5a4e42', '#7a6e62', '#e8edf2'], 2, 7, 0.5);
+    return cv;
+  },
+  // Песок с ветровой рябью: гребни изгибаются и сливаются, между ними темнее; редкие мелкие камешки
+  sand(size, seed) {
+    const [cv, c] = colorField(size, seed, [hex(0xb48a56), hex(0xd6b07a), hex(0xc99a62)], { patch: 0.5 });
+    const w1 = fbm(size, 3, 3, seed + 21), w2 = fbm(size, 5, 2, seed + 33), g = noiseLayer(size, size >> 1, seed + 40), img = c.getImageData(0, 0, size, size), d = img.data;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const i = y * size + x, ph = (y / size) * 26 + (w1[i] - 0.5) * 7 + Math.sin((x / size) * Math.PI * 4) * 0.5;
+      const f = ph - Math.floor(ph), rip = f < 0.68 ? f / 0.68 : (1 - f) / 0.32, amp = smoothstep(0.3, 0.62, w2[i]);
+      const k = 1 + (rip - 0.55) * 0.24 * amp + (g[i] - 0.5) * 0.13;
+      d[i * 4] *= k; d[i * 4 + 1] *= k * 0.995; d[i * 4 + 2] *= k * 0.985;
+    }
+    c.putImageData(img, 0, 0);
+    speckle(c, size, rng(seed + 5), size / 2, ['#8d6a42', '#e6cb9c', '#7a5c3c'], 0.6, 1.7, 0.7);
+    return cv;
+  },
+  // Дно русла: растрескавшийся ил — многоугольные плитки с загнутыми краями
+  clay(size, seed) {
+    const [cv, c] = colorField(size, seed, [hex(0x9a7850), hex(0xbf9b6c), hex(0xa98660)], { patch: 0.6 });
+    const r = rng(seed + 7), n = 11, P = [], wob = fbm(size, 9, 3, seed + 3), img = c.getImageData(0, 0, size, size), d = img.data, S = size / n;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) P.push([(i + 0.15 + r() * 0.7) * S, (j + 0.15 + r() * 0.7) * S, 0.9 + r() * 0.2]);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const k = y * size + x, wx = x + (wob[k] - 0.5) * S * 0.9, wy = y + (wob[(k + 977) % (size * size)] - 0.5) * S * 0.9, ci = Math.floor(wx / S), cj = Math.floor(wy / S);
+      let a = 1e9, b = 1e9, tone = 1;
+      for (let q = -2; q <= 2; q++) for (let p = -2; p <= 2; p++) {
+        const ii = ci + p, jj = cj + q, pt = P[((jj % n) + n) % n * n + ((ii % n) + n) % n];
+        const dx = pt[0] + Math.floor(ii / n) * size - wx, dy = pt[1] + Math.floor(jj / n) * size - wy, ds = Math.sqrt(dx * dx + dy * dy);
+        if (ds < a) { b = a; a = ds; tone = pt[2]; } else if (ds < b) b = ds;
+      }
+      const e = (b - a) / S, v = tone * (e < 0.07 ? 0.42 + e * 3 : e < 0.2 ? 1.1 - (e - 0.07) * 0.9 : 0.98);
+      d[k * 4] *= v; d[k * 4 + 1] *= v; d[k * 4 + 2] *= v;
+    }
+    c.putImageData(img, 0, 0);
+    speckle(c, size, r, size, ['#c9a97c', '#7d6040'], 0.6, 1.8, 0.6);
+    return cv;
+  },
+  gravel(size, seed) {
+    const [cv, c] = colorField(size, seed, [hex(0x8f7350), hex(0xb79468), hex(0xa58a66)]);
+    const r = rng(seed + 9);
+    // Камешки с тенью под нижним краем
+    for (let i = 0; i < 1500; i++) {
+      const x = r() * size, y = r() * size, w = (1 + r() * r() * r() * 6) * size / 512, h = w * (0.6 + r() * 0.35), a = r() * 3, col = ['#c8b08a', '#8a7355', '#a98f6a', '#6f5b44', '#d6c19c'][Math.floor(r() * 5)];
+      wrapDraw(size, x, y, w + 3, (px, py) => {
+        c.fillStyle = 'rgba(50,34,18,0.45)'; c.beginPath(); c.ellipse(px + w * 0.18, py + w * 0.3, w, h, a, 0, 6.3); c.fill();
+        c.fillStyle = col; c.beginPath(); c.ellipse(px, py, w, h, a, 0, 6.3); c.fill();
+        if (w > 3 * size / 512) { c.fillStyle = 'rgba(255,240,210,0.25)'; c.beginPath(); c.ellipse(px - w * 0.2, py - h * 0.3, w * 0.55, h * 0.4, a, 0, 6.3); c.fill(); }
+      });
+    }
+    speckle(c, size, r, size * 4, ['#a98c64', '#6d573e', '#c9b088'], 0.5, 1.4, 0.8);
+    return cv;
+  },
+  ochre(size, seed) {
+    const [cv, c] = colorField(size, seed, [hex(0x86643f), hex(0xc29a66), hex(0xa57c50)], { patch: 0.6 });
+    const r = rng(seed + 11), img = c.getImageData(0, 0, size, size), d = img.data, w = fbm(size, 4, 4, seed + 2);
+    // Слоистость песчаника
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { const i = y * size + x, k = 1 + Math.sin(((y / size) * 14 + w[i] * 3.5) * Math.PI * 2) * 0.09; d[i * 4] *= k; d[i * 4 + 1] *= k; d[i * 4 + 2] *= k; }
+    c.putImageData(img, 0, 0);
+    strokes(c, size, r, size / 5, ['rgba(70,46,26,0.9)'], 12, 50, 1.5, 3.2, 0.5);
+    speckle(c, size, r, size * 2, ['#d3b283', '#6f5335'], 0.6, 2, 0.6);
     return cv;
   },
 };
@@ -316,6 +377,43 @@ const DETAIL_RECIPES = {
       }
     });
   },
+  // Глиняная обмазка: соломинки, трещины и места, где штукатурка отвалилась и виден сырцовый кирпич
+  adobe(size, seed) {
+    const n = fbm(size, 5, 5, seed), m = fbm(size, 3, 4, seed + 4), q = fbm(size, 22, 2, seed + 8), r = rng(seed), v = new Float32Array(size * size), rh = size / 10, bw = size / 5;
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const i = y * size + x, row = Math.floor(y / rh), lx = (x + (row % 2 ? bw / 2 : 0)) % bw, ly = y - row * rh, fell = smoothstep(0.69, 0.705, m[i]);
+      const brick = Math.min(lx, ly) < size / 70 ? 0.29 : 0.43 + (q[i] - 0.5) * 0.3, edge = smoothstep(0.66, 0.69, m[i]) * 0.07;
+      v[i] = lerp(0.53 + (n[i] - 0.5) * 0.34 + (q[i] - 0.5) * 0.1 + edge, brick, fell);
+    }
+    const [cv, c] = canvasOf(size), img = c.createImageData(size, size), k1 = size / 512;
+    for (let i = 0; i < v.length; i++) { const b = clamp(v[i], 0, 1) * 255; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = b; img.data[i * 4 + 3] = 255; }
+    c.putImageData(img, 0, 0);
+    strokes(c, size, r, 900, ['rgba(255,255,255,0.5)', 'rgba(40,40,40,0.5)'], 4, 13, 1.1, 3.2, 0.45);
+    // Трещины: ломаная линия, которая почти не сворачивает; от неё отходят короткие ветви
+    c.lineJoin = 'round';
+    for (let k = 0; k < 7; k++) {
+      let x = r() * size, y = r() * size, a = Math.PI / 2 + (r() - 0.5) * 1.6; const pts = [[x, y]];
+      for (let j = 0; j < 9; j++) { a += (r() - 0.5) * 0.9; const L = size * (0.018 + r() * 0.03); x += Math.cos(a) * L; y += Math.sin(a) * L; pts.push([x, y]); }
+      const x0 = pts[0][0], y0 = pts[0][1];
+      wrapDraw(size, x0, y0, size * 0.5, (px, py) => {
+        for (const [w, col] of [[3.2, 'rgba(255,255,255,0.10)'], [1.3, 'rgba(25,25,25,0.6)']]) {
+          c.strokeStyle = col; c.lineWidth = w * k1; c.beginPath();
+          pts.forEach(([qx, qy], j) => (j ? c.lineTo(qx - x0 + px, qy - y0 + py) : c.moveTo(px, py))); c.stroke();
+        }
+      });
+    }
+    return cv;
+  },
+  // Выветренный песчаник: слои, каверны и потёки
+  sandstone(size, seed) {
+    const n = fbm(size, 4, 5, seed), w = fbm(size, 3, 3, seed + 6), p = fbm(size, 26, 2, seed + 9);
+    return grayTex(size, (set) => {
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        const i = y * size + x, pit = smoothstep(0.68, 0.82, p[i]) * smoothstep(0.42, 0.62, w[i]);
+        set(x, y, 0.53 + (n[i] - 0.5) * 0.5 + (p[i] - 0.5) * 0.1 + Math.sin(((y / size) * 17 + w[i] * 1.6) * Math.PI * 2) * 0.014 - pit * 0.2);
+      }
+    });
+  },
   fabric(size, seed) {
     const n = fbm(size, 8, 4, seed);
     return grayTex(size, (set) => {
@@ -334,7 +432,19 @@ function foliageTexture(kind) {
   const [cv, c] = canvasOf(S);
   const r = rng(kind === 'needles' ? 71 : 37);
   c.clearRect(0, 0, S, S);
-  if (kind === 'needles') {
+  if (kind === 'palm') {
+    // Перистый лист: внизу текстуры — черешок, вверху — кончик; узкие доли свисают к концу
+    c.lineCap = 'round';
+    for (let i = 0; i < 92; i++) {
+      const t = i / 92, y = S * (0.985 - t * 0.93), sd = i % 2 ? 1 : -1, L = S * 0.49 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.1 + t * 0.94)), 0.55) * (0.88 + r() * 0.14);
+      if (t < 0.05) continue;
+      const up = S * (0.1 + t * 0.1), g = 170 + r() * 75;
+      c.fillStyle = `rgb(${g * (0.86 + r() * 0.12)},${g},${g * 0.66})`;
+      c.beginPath(); c.moveTo(S / 2, y + 2.6); c.quadraticCurveTo(S / 2 + sd * L * 0.55, y - up * 0.62, S / 2 + sd * L, y - up); c.quadraticCurveTo(S / 2 + sd * L * 0.5, y - up * 0.3, S / 2, y - 2.6); c.fill();
+    }
+    c.strokeStyle = '#d8c98a'; c.lineWidth = 5; c.beginPath(); c.moveTo(S / 2, S); c.lineTo(S / 2, S * 0.5); c.stroke();
+    c.lineWidth = 2.6; c.beginPath(); c.moveTo(S / 2, S * 0.5); c.lineTo(S / 2, S * 0.05); c.stroke();
+  } else if (kind === 'needles') {
     for (let k = 0; k < 9; k++) {
       const x0 = S * (0.15 + r() * 0.7), y0 = S * (0.1 + r() * 0.3), len = S * (0.45 + r() * 0.35), ang = Math.PI / 2 + (r() - 0.5) * 0.7;
       c.strokeStyle = '#8a7a62'; c.lineWidth = 2.5;
@@ -366,7 +476,7 @@ function foliageTexture(kind) {
 }
 
 // Высота микрорельефа материалов, м
-const TP_BUMP = { stone: 0.05, brick: 0.05, wood: 0.03, roof: 0.045, cloth: 0.012, concrete: 0.035, metal: 0.012, bark: 0.055, fabric: 0.006, leaves: 0 };
+const TP_BUMP = { adobe: 0.03, sandstone: 0.035, stone: 0.05, brick: 0.05, wood: 0.03, roof: 0.045, cloth: 0.012, concrete: 0.035, metal: 0.012, bark: 0.055, fabric: 0.006, leaves: 0 };
 
 // Качание листвы: крона ходит целиком (сильнее к верхушке), листья мелко трепещут. fip — место дерева
 export const FOLIAGE_WIND = `
@@ -398,7 +508,7 @@ export class Gfx {
   }
   detail(kind) {
     const key = 'd_' + kind;
-    if (!this.cache[key]) this.cache[key] = finishTex(DETAIL_RECIPES[kind](Math.round((kind === 'fabric' ? 128 : 256) * this.texK), 500 + kind.charCodeAt(0) * 7), false, this.aniso);
+    if (!this.cache[key]) this.cache[key] = finishTex(DETAIL_RECIPES[kind](Math.round((kind === 'fabric' ? 128 : kind === 'adobe' || kind === 'sandstone' ? 512 : 256) * this.texK), 500 + kind.charCodeAt(0) * 7), false, this.aniso);
     return this.cache[key];
   }
   foliage(kind) {
@@ -701,10 +811,10 @@ export class Grass {
   // cfg — уровень травы из GRASS_LEVELS (post.js): радиус, плотность, предел
   constructor(scene, world, cfg, gfx, receiveShadow = true) {
     this.world = world;
-    this.dry = world.def.theme === 'winter';
+    this.dry = world.def.theme === 'winter' || !!world.desert;
     this.enabled = !!cfg;
     if (!cfg) return;
-    this.R = cfg.r; this.density = cfg.d * (this.dry ? 0.35 : 1); this.cap = cfg.cap;
+    this.R = cfg.r; this.density = cfg.d * (world.desert ? 0.7 : this.dry ? 0.35 : 1); this.cap = cfg.cap;
     const g = new THREE.BufferGeometry();
     const pos = [], uv = [], nor = [], idx = [];
     for (let k = 0; k < 3; k++) {
