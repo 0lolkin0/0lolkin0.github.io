@@ -1,7 +1,7 @@
 // Модели: оружие из выдавленных боковых профилей (ложа, рамки, рукояти), стволы-тела вращения, руки с пальцами,
 // солдаты из капсул и тел вращения (каски, туловище), снаряжение
 import * as THREE from './three.module.min.js';
-import { GeoBuilder } from './util.js';
+import { GeoBuilder, lowSeg } from './util.js';
 import { TEAMS } from './config.js';
 
 const WOOD = 0x6d4a2c, WOOD2 = 0x553a22, METAL = 0x2c2c2a, METAL2 = 0x3b3b37, BLUED = 0x23262a, SIGHT = 0x181816, DOT = 0xe8e0c8;
@@ -35,12 +35,14 @@ const mat = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
 const CACHE = new Map();
 const cached = (key, make) => {
   let g = CACHE.get(key);
-  if (!g) { g = make(); if (g.index) g = g.toNonIndexed(); CACHE.set(key, g); }
+  if (!g) { g = make(); CACHE.set(key, g); }
   return g;
 };
 // Боковой профиль детали: точки [u, v] (u — вперёд по стволу, v — вверх), ['q', cu, cv, u, v] — плавная кривая.
 // Выдавливается на толщину depth по X, со скруглёнными краями
 export function profile(pts, depth, bevel = 0.004) {
+  const low = GeoBuilder.low;
+  if (low) bevel = 0;
   return cached('p' + JSON.stringify(pts) + depth + bevel, () => {
     const sh = new THREE.Shape();
     let first = true;
@@ -49,7 +51,7 @@ export function profile(pts, depth, bevel = 0.004) {
       else if (first) { sh.moveTo(p[0], p[1]); first = false; } else sh.lineTo(p[0], p[1]);
     }
     const d = Math.max(0.001, depth - bevel * 2);
-    const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: 2, curveSegments: 4 });
+    const g = new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: 2, curveSegments: low ? 2 : 4 });
     g.translate(0, 0, -d / 2);
     g.rotateY(Math.PI / 2);
     return g;
@@ -57,6 +59,7 @@ export function profile(pts, depth, bevel = 0.004) {
 }
 // Тело вращения вдоль ствола: точки [r, u]
 export function latheZ(pts, seg = 14) {
+  seg = lowSeg(seg);
   return cached('l' + JSON.stringify(pts) + seg, () => {
     const g = new THREE.LatheGeometry(pts.map(([r, u]) => new THREE.Vector2(r, u)), seg);
     g.rotateX(-Math.PI / 2);
@@ -64,10 +67,13 @@ export function latheZ(pts, seg = 14) {
   });
 }
 export function lathe(pts, seg = 16) {
+  seg = lowSeg(seg);
   return cached('L' + JSON.stringify(pts) + seg, () => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg));
 }
 function capsuleGeo(r, len, seg = 8) {
-  return cached('c' + r + '_' + len + '_' + seg, () => new THREE.CapsuleGeometry(r, len, 3, seg));
+  const cap = GeoBuilder.low ? 1 : 3;
+  seg = lowSeg(seg);
+  return cached('c' + r + '_' + len + '_' + seg + '_' + cap, () => new THREE.CapsuleGeometry(r, len, cap, seg));
 }
 // Капсула между двумя точками
 export function capsule(b, ax, ay, az, bx, by, bz, r, color, seg = 8, jitter = 0.03) {
@@ -81,12 +87,13 @@ const LIMB = {};
 export function limb(b, ax, ay, az, bx, by, bz, rA, rB, color, seg = 8) {
   const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.hypot(dx, dy, dz);
   _Q.setFromUnitVectors(_up, _dir.set(dx / len, dy / len, dz / len));
-  const key = seg + '_' + (rB / rA).toFixed(2);
-  if (!LIMB[key]) LIMB[key] = new THREE.CylinderGeometry(rB / rA, 1, 1, seg, 1).toNonIndexed();
+  seg = lowSeg(seg);
+  // Тонкие ветки — просто конус без торцов: на лесной карте их десятки тысяч, а заглушек всё равно не видно
+  const thin = seg <= 5, key = seg + '_' + (rB / rA).toFixed(2);
+  if (!LIMB[key]) LIMB[key] = new THREE.CylinderGeometry(rB / rA, 1, 1, seg, 1, thin);
   _M.compose(_V.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2), _Q, _S.set(rA, len, rA));
   b.add(LIMB[key], _M, color, 0.03);
-  // У тонких веток (мало граней) — простая заглушка: на лесной карте таких тысячи
-  b.sphere(rB * 0.98, bx, by, bz, color, 1, 1, 1, seg <= 5 ? 0 : 1, 0.03);
+  if (!thin) b.sphere(rB * 0.98, bx, by, bz, color, 1, 1, 1, 1, 0.03);
 }
 
 // ---------- Оружие ----------
@@ -101,6 +108,7 @@ export function addWeaponGeo(b, id, ox, oy, oz, opts = {}) {
   const Cy = (r, h, u, v, x, c, seg = 14) => { const [px, py, pz] = at(u, v, x); b.cyl(r, r, h, seg, px, py, pz, c, 0, 0, 0, 0.02); };
   // Кольцо: по умолчанию в боковой плоскости (скоба спуска), axisZ — вокруг оси ствола (кольца прицела)
   const ring = (r, tube_, u, v, c, arc = Math.PI * 2, rot = 0, axisZ = false) => {
+    if (GeoBuilder.low) return;
     const g = cached('t' + r + tube_ + arc, () => new THREE.TorusGeometry(r, tube_, 5, 12, arc));
     const [px, py, pz] = at(u, v);
     b.add(g, axisZ ? mat(px, py, pz, 0, 0, rot) : mat(px, py, pz, 0, Math.PI / 2, rot), c, 0.02);

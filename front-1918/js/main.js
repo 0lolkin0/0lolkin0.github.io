@@ -12,7 +12,8 @@ import { ViewModel } from './viewmodel.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Gfx, makeSky, Grass } from './gfx.js';
-import { Post, GFX_PRESETS, GFX_KEYS, SHADOW_LEVELS, GRASS_LEVELS, TONE, needsPost, LAYER_NO_GBUFFER } from './post.js';
+import { Post, GFX_PRESETS, GFX_KEYS, SHADOW_LEVELS, GRASS_LEVELS, TONE, needsPost, LAYER_NO_GBUFFER, LAYER_FOLIAGE } from './post.js';
+import { View } from './lod.js';
 import { ICONS } from './icons.js';
 import { TEAMS, CLASSES, CLASS_BY_ID, DIFFICULTY, NAMES, SQUAD_NAMES, SCORE, DEFAULT_SETTINGS, MATCH_LENGTH, rankFor, WEAPONS, GADGETS, SIGHTS, GRENADE_TYPES } from './config.js';
 import { clamp, lerp, angleDiff, yawTo, DEG, TAU, rand, pick, dirFromYawPitch, fmtTime, smoothstep } from './util.js';
@@ -33,6 +34,8 @@ function loadSave() {
 }
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _d = new THREE.Vector3();
 const _wc = new THREE.Color();
+// До какого расстояния (м) деревья и солдаты рисуются подробными моделями — по настройке «Детализация вдали»
+const TREE_NEAR = [30, 45, 65, 110], SOLDIER_NEAR = [12, 20, 32, 60];
 
 class Game {
   constructor() {
@@ -69,6 +72,7 @@ class Game {
     this.time = 0;
     this.shakeK = 0;
     this.viewYaw = 0;
+    this.view = new View();
     this.fpsAcc = 0; this.fpsN = 0; this.fpsT = 0;
     this.applyQuality();
     this.setupIcons();
@@ -184,10 +188,13 @@ class Game {
     this.scene.traverse((o) => {
       if (o.isLight) return;
       const m = o.material;
-      if (o.isPoints || o.isLine || o === this.sky || (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent || m.isShaderMaterial))) o.layers.set(LAYER_NO_GBUFFER);
+      if (m && m.foliage) o.layers.set(LAYER_FOLIAGE);
+      else if (o.isPoints || o.isLine || o === this.sky || (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent || m.isShaderMaterial))) o.layers.set(LAYER_NO_GBUFFER);
     });
-    this.camera.layers.enable(LAYER_NO_GBUFFER);
-    if (this.sun) this.sun.shadow.camera.layers.enable(LAYER_NO_GBUFFER);
+    for (const l of [LAYER_NO_GBUFFER, LAYER_FOLIAGE]) {
+      this.camera.layers.enable(l);
+      if (this.sun) this.sun.shadow.camera.layers.enable(l);
+    }
   }
   applyQuality() {
     const o = this.g();
@@ -215,7 +222,7 @@ class Game {
       this.scene.traverse((ob) => { if (ob.material) [].concat(ob.material).forEach((m) => (m.needsUpdate = true)); });
     }
     if (this.post) { this.post.dispose(); this.post = null; }
-    if (this.scene && this.world && needsPost(o)) this.post = new Post(this.renderer, this.scene, this.camera, this.viewmodel.scene, this.viewmodel.camera, o, this.postEnv());
+    if (this.scene && this.world && needsPost(o)) this.post = new Post(this.renderer, this.scene, this.camera, this.viewmodel.scene, this.viewmodel.camera, o, this.postEnv(), this.gfx);
     this.applyWeather();
     if (this.scene && this.world) {
       if (this.grass && this.grass.mesh) this.scene.remove(this.grass.mesh);
@@ -827,7 +834,7 @@ class Game {
     this.clearMatch();
     this.soldiers = [];
     this.flags = [];
-    this.soldierR.update([], 0, null, null);
+    this.soldierR.update([], 0, null, this.view);
     for (const fo of this.flagObjs) { fo.cloth.visible = true; fo.ring.visible = true; fo.cloth.material.color.setHex(0xe8e2d0); fo.ring.material.color.setHex(0xe8e2d0); }
     document.body.classList.remove('ended', 'downed', 'in-tank');
     this.renderMenu();
@@ -1560,7 +1567,8 @@ class Game {
     this.updateCamera(dt);
     const p = this.player;
     const hideSelf = p.state !== 'dead' ? p : null;
-    this.soldierR.update(this.soldiers, t, (this.state === 'play' || this.state === 'pause' || this.state === 'end') && p.state === 'alive' ? hideSelf : null, this.camera.position);
+    this.updateView();
+    this.soldierR.update(this.soldiers, t, (this.state === 'play' || this.state === 'pause' || this.state === 'end') && p.state === 'alive' ? hideSelf : null, this.view, SOLDIER_NEAR[this.g().detail]);
     const fp = (this.state === 'play' || this.state === 'end') && p.state === 'alive' && !p.vehicle;
     if (fp) {
       const vc = this.viewmodel.cur;
@@ -1575,8 +1583,15 @@ class Game {
     this.updateContextUI();
     this.perfTick(rawDt);
   }
+  // Что видит камера в этом кадре: по этому отсекаются деревья и солдаты
+  updateView() {
+    const S = this.shadowCfg;
+    this.view.update(this.camera, this.sunDir, S ? S.r : 0, S ? S.every : 1);
+  }
   render(fp) {
     const r = this.renderer;
+    if (this.state === 'menu' || this.state === 'pause') this.updateView();
+    this.world.cull(this.view, TREE_NEAR[this.g().detail]);
     this.gfx.time.value = performance.now() / 1000;
     this.sky.material.uniforms.uTime.value = performance.now() / 1000;
     if (this.grass) this.grass.update(this.camera.position);
@@ -1701,6 +1716,7 @@ class Game {
       row('Эффект плёнки', gchk('film'), 'зерно, виньетка, аберрация'),
       row('Резкость', `<input type="range" data-g="sharpen" min="0" max="1" step="0.05" value="${g.sharpen}"><output>${g.sharpen}</output>`),
       row('Трава', gsel('grass', [[0, 'Нет'], [1, 'Мало'], [2, 'Средне'], [3, 'Много'], [4, 'Максимум']])),
+      row('Детализация вдали', gsel('detail', [[0, 'Низкая'], [1, 'Средняя'], [2, 'Высокая'], [3, 'Максимум']]), 'как далеко деревья и солдаты рисуются подробно'),
       row('Динамический свет', gsel('lights', [[2, '2 источника'], [4, '4 источника'], [6, '6 источников'], [8, '8 источников']]), 'вспышки выстрелов и взрывов'),
       row('Текстуры', gsel('tex', [[0, 'Низкие'], [1, 'Высокие'], [2, 'Ультра']]), 'применятся после перезапуска игры'),
       row('Цветопередача', gsel('tone', [['aces', 'Кино (ACES)'], ['agx', 'Мягкая (AgX)'], ['neutral', 'Нейтральная']])),
@@ -1722,7 +1738,7 @@ class Game {
       const apply = (live) => {
         const k = el.dataset.g;
         let v = el.type === 'checkbox' ? el.checked : el.type === 'range' ? parseFloat(el.value) : el.value;
-        if (['shadows', 'grass', 'lights', 'tex'].includes(k)) v = parseInt(v, 10);
+        if (['shadows', 'grass', 'lights', 'tex', 'detail'].includes(k)) v = parseInt(v, 10);
         if (k === 'sharpen') {
           g.sharpen = v; g.preset = 'custom';
           if (el.nextElementSibling) el.nextElementSibling.textContent = v;

@@ -3,6 +3,7 @@ import * as THREE from './three.module.min.js';
 import { GeoBuilder, Noise2D, rng, clamp, smoothstep, lerp, segDist, TAU } from './util.js';
 import { THEMES } from './maps.js';
 import { limb } from './models.js';
+import { LodField, splitGeometry, partGeometry } from './lod.js';
 
 const _fq = new THREE.Quaternion(), _fa = new THREE.Vector3(), _fm = new THREE.Matrix4(), _fp = new THREE.Vector3();
 export const HALF = 150, SIZE = 300, PLAY = 141;
@@ -26,12 +27,38 @@ class MultiBuilder {
 }
 // Оттенок листвы по породам (умножается на цвета листвы темы)
 const LEAF_TINT = { birch: [1.3, 1.18, 0.55], willow: [0.92, 1.08, 0.72], bush: [0.9, 1.0, 0.8], spruce: [0.72, 0.9, 0.8], sapling: [1.08, 1.12, 0.78] };
+// Высота и радиус кроны по породам — для отсечения невидимых
+const TREE_SIZE = { dead: [6.6, 2.6], poplar: [9.6, 2], oak: [8.2, 4], pine: [11.2, 2.8], spruce: [10.4, 2.6], birch: [8.6, 2.6], willow: [7.6, 4.4], bush: [2.2, 1.8], sapling: [3.8, 1.3], deadpine: [7.6, 1.3] };
+let CARD = null; // карточка листвы
 const MAT_OPTS = {
   stone: { scale: 0.33, roughness: 0.92 }, brick: { scale: 0.5, roughness: 0.9 }, wood: { scale: 0.55, roughness: 0.85 },
   roof: { scale: 0.5, roughness: 0.78 }, cloth: { scale: 1.3, roughness: 0.97 }, concrete: { scale: 0.4, roughness: 0.95 },
   metal: { scale: 0.9, roughness: 0.55, metalness: 0.35 }, bark: { scale: 0.9, roughness: 0.95 },
   leaves: { scale: 0.7, roughness: 0.9, env: 0.35, instColor: true }, plain: { tex: 'concrete', strength: 0.35, key: 'plain' },
 };
+
+// Мешок с песком: подушка с плоскими боками и стянутыми концами
+let BAG = null;
+function bagGeo() {
+  const rings = [[-1, 0.42], [-0.72, 0.96], [0.72, 0.96], [1, 0.42]], n = 8, pos = [], nor = [], idx = [];
+  const sq = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+  for (const [x, k] of rings) for (let i = 0; i < n; i++) {
+    const a = ((i + 0.5) / n) * TAU, y = sq(Math.sin(a), 0.72) * k, z = sq(Math.cos(a), 0.72) * k;
+    pos.push(x, y, z);
+    const nx = Math.abs(x) === 1 ? x * 0.9 : x * 0.35, l = Math.hypot(nx, y, z);
+    nor.push(nx / l, y / l, z / l);
+  }
+  for (let r = 0; r < rings.length - 1; r++) for (let i = 0; i < n; i++) {
+    const a = r * n + i, b = r * n + ((i + 1) % n), c = a + n, d = b + n;
+    idx.push(a, c, b, b, c, d);
+  }
+  for (let i = 1; i < n - 1; i++) { idx.push(0, i, i + 1); const t = (rings.length - 1) * n; idx.push(t, t + i + 1, t + i); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(idx);
+  return g;
+}
 
 function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
 const lin2srgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
@@ -616,7 +643,7 @@ export class World {
   }
   // Дерево падает в сторону (dx, dz): коллайдер выключается сразу, само падение анимируется в update
   fellTree(t, dx, dz) {
-    if (t.fallen || !t.mesh || !t.col) return;
+    if (t.fallen || !t.m || !t.col) return;
     t.fallen = true;
     t.col.dead = true;
     const l = Math.hypot(dx, dz) || 1;
@@ -714,7 +741,7 @@ export class World {
     this.addBox(st.x, st.z, yh, yh + hr * 0.55, w / 2, d / 2, st.yaw || 0, 'wood');
   }
   prism() {
-    if (!this._prism) this._prism = new THREE.CylinderGeometry(1, 1, 1, 3, 1).toNonIndexed();
+    if (!this._prism) this._prism = new THREE.CylinderGeometry(1, 1, 1, 3, 1);
     return this._prism;
   }
   house(st, color, mat = 'stone') {
@@ -763,8 +790,8 @@ export class World {
   }
   // Мешок с песком — сплюснутая «подушка»
   bag(x, y, z, half, yaw, col) {
-    if (!this._bag) this._bag = new THREE.IcosahedronGeometry(1, 1);
-    this.sb.add(this._bag, GeoBuilder.mat(x, y, z, 0, yaw, (Math.random() - 0.5) * 0.08, half, 0.14, 0.23), col, 0.1);
+    if (!BAG) BAG = bagGeo();
+    this.sb.add(BAG, GeoBuilder.mat(x, y, z, (Math.random() - 0.5) * 0.12, yaw, (Math.random() - 0.5) * 0.08, half, 0.15, 0.23), col, 0.12);
   }
   // Длинная стенка из мешков делится на секции по три метра — каждую можно разбить отдельно
   sandbags(x, z, yaw, len, rows = 3) {
@@ -1026,7 +1053,7 @@ export class World {
     this.sb.add(this.pyramid(), m, C.roof, 0.05);
   }
   pyramid() {
-    if (!this._pyr) this._pyr = new THREE.ConeGeometry(1, 1, 4, 1).toNonIndexed();
+    if (!this._pyr) this._pyr = new THREE.ConeGeometry(1, 1, 4, 1);
     return this._pyr;
   }
   windmill(st, y) {
@@ -1266,12 +1293,42 @@ export class World {
         placed++;
       }
     }
-    const trunkCol = this.def.theme === 'winter' ? 0x4d3d30 : 0x4b4036, deadCol = 0x3f3a33;
+    this.treeFields = [];
     const bark = this.mat('bark');
     const leafMat = this.gfx ? this.gfx.foliage('leaves') : this.mat('leaves');
     const needleMat = this.gfx ? this.gfx.foliage('needles') : this.mat('leaves');
-    const plane = new THREE.PlaneGeometry(1, 1).toNonIndexed();
-    const rr = rng(4242);
+    const leafCols = T.leaves.map((h) => new THREE.Color(h)), white = new THREE.Color(0xffffff);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
+    for (const [type, list] of Object.entries(types)) {
+      const near = this.treeModel(type, false), far = this.treeModel(type, true);
+      const [hgt, rad] = TREE_SIZE[type] || [10, 4], lt = LEAF_TINT[type];
+      list.forEach((t, i) => {
+        e.set(r.range(-0.05, 0.05), r() * TAU, r.range(-0.05, 0.05));
+        q.setFromEuler(e);
+        m4.compose(p.set(t.x, t.y, t.z), q, sc.set(t.s, t.s * r.range(0.9, 1.15), t.s));
+        t.q = q.clone(); t.sc = sc.clone();
+        t.m = Float32Array.from(m4.elements);
+        t.h = hgt * t.sc.y; t.r = Math.hypot(t.h * 0.5, rad * t.s);
+        const lc = leafCols[i % leafCols.length].clone();
+        if (lt) { lc.r *= lt[0]; lc.g *= lt[1]; lc.b *= lt[2]; }
+        if (this.def.theme === 'winter') lc.lerp(white, 0.12);
+        t.tint = [lc.r, lc.g, lc.b];
+      });
+      const parts = [{ near: near.trunk.build(), far: far.trunk.vertexCount ? far.trunk.build() : null, mat: bark }];
+      if (near.crown.vertexCount) parts.push({ near: near.crown.build(), far: far.crown.build(), mat: near.needles ? needleMat : leafMat, tint: true });
+      this.treeFields.push(new LodField(this.group, list, parts, 'tree:' + type));
+    }
+  }
+  // Модель дерева: ствол с ветками и крона из карточек листвы. low — дальний вид: без тонких веток,
+  // карточек втрое меньше, зато каждая крупнее
+  treeModel(type, low) {
+    const trunkCol = this.def.theme === 'winter' ? 0x4d3d30 : 0x4b4036, deadCol = 0x3f3a33;
+    const plane = CARD || (CARD = Object.assign(new THREE.PlaneGeometry(1, 1), { userData: { uv: true } }));
+    const rr = rng(4242 + hashStr(type) % 1000);
+    const trunk = new GeoBuilder(), crown = new GeoBuilder();
+    let needles = false;
+    const branch = (...a) => { if (!low || a[6] >= 0.1) limb(trunk, ...a.slice(0, 9), low ? 5 : a[9]); };
+    const card = (m, j) => crown.add(plane, m, 0xffffff, j);
     // Нормали карточек — наружу от оси кроны и вверх: листва освещается объёмно с обеих сторон
     const outNormals = (b, start, cx, cy, cz, up) => {
       for (let k = start; k < b.pos.length; k += 3) {
@@ -1280,157 +1337,130 @@ export class World {
       }
     };
     // Пучок карточек листвы; нормали смотрят от центра кроны, чтобы листва освещалась объёмно
-    const clump = (b, cx, cy, cz, rad, n, size) => {
-      const start = b.pos.length;
+    const clump = (cx, cy, cz, rad, n, size) => {
+      const b = crown, start = b.pos.length;
+      if (low) { n = Math.max(2, Math.round(n * 0.3)); size *= 1.7; }
       for (let i = 0; i < n; i++) {
-        const a = rr() * TAU, el = (rr() - 0.5) * 1.2, d = rad * Math.cbrt(rr()) * 0.8;
+        const a = rr() * TAU, el = (rr() - 0.5) * 1.2, d = rad * Math.cbrt(rr()) * (low ? 0.6 : 0.8);
         const px = cx + Math.cos(a) * Math.cos(el) * d, py = cy + Math.sin(el) * d * 0.7, pz = cz + Math.sin(a) * Math.cos(el) * d;
-        b.add(plane, GeoBuilder.mat(px, py, pz, (rr() - 0.5) * 1.6, rr() * TAU, (rr() - 0.5) * 1.2, size, size, 1), 0xffffff, 0.14);
+        card(GeoBuilder.mat(px, py, pz, (rr() - 0.5) * 1.6, rr() * TAU, (rr() - 0.5) * 1.2, size, size, 1), 0.14);
       }
       for (let k = start; k < b.pos.length; k += 3) {
         const nx = b.pos[k] - cx, ny = b.pos[k + 1] - cy + rad * 0.4, nz = b.pos[k + 2] - cz, l = Math.hypot(nx, ny, nz) || 1;
         b.norm[k] = nx / l; b.norm[k + 1] = ny / l; b.norm[k + 2] = nz / l;
       }
     };
-    for (const [type, list] of Object.entries(types)) {
-      const trunk = new GeoBuilder(), crown = new GeoBuilder();
-      let crownMat = leafMat;
-      if (type === 'dead') {
-        limb(trunk, 0, 0, 0, 0.15, 5.8, 0.05, 0.32, 0.08, deadCol, 8);
-        for (let k = 0; k < 5; k++) {
-          const a = (k / 5) * TAU + rr(), h = 2.2 + k * 0.7, L = 1.0 + rr() * 1.2;
-          const ex = Math.cos(a) * L, ez = Math.sin(a) * L, ey = h + 0.6 + rr() * 0.8;
-          limb(trunk, 0.04, h, 0.02, ex, ey, ez, 0.09, 0.03, deadCol, 5);
-          limb(trunk, ex, ey, ez, ex * 1.3 + (rr() - 0.5) * 0.5, ey + 0.5, ez * 1.3, 0.03, 0.012, deadCol, 4);
-        }
-      } else if (type === 'poplar') {
-        limb(trunk, 0, 0, 0, 0, 8.6, 0, 0.26, 0.07, trunkCol, 10);
-        for (let k = 0; k < 4; k++) {
-          const a = rr() * TAU, h = 2.8 + k * 1.3;
-          limb(trunk, 0, h, 0, Math.cos(a) * 0.7, h + 1.2, Math.sin(a) * 0.7, 0.06, 0.02, trunkCol, 5);
-        }
-        for (let k = 0; k < 9; k++) clump(crown, (rr() - 0.5) * 0.4, 3.2 + k * 0.68, (rr() - 0.5) * 0.4, 1.3 * (1 - k / 13), 9, 1.45);
-      } else if (type === 'oak') {
-        limb(trunk, 0, 0, 0, 0.1, 3.0, 0.05, 0.4, 0.26, trunkCol, 12);
-        const ends = [];
-        for (let k = 0; k < 5; k++) {
-          const a = (k / 5) * TAU + rr() * 0.5, h = 2.4 + rr() * 0.8, L = 1.6 + rr() * 0.8;
-          const ex = Math.cos(a) * L, ez = Math.sin(a) * L, ey = h + 1.6 + rr() * 0.8;
-          limb(trunk, 0.05, h, 0.02, ex, ey, ez, 0.17, 0.07, trunkCol, 7);
-          limb(trunk, ex, ey, ez, ex * 1.35, ey + 0.7, ez * 1.35, 0.07, 0.03, trunkCol, 5);
-          ends.push([ex * 1.2, ey + 0.5, ez * 1.2]);
-        }
-        for (const [x, y, z] of ends) clump(crown, x, y, z, 1.5, 12, 1.7);
-        clump(crown, 0, 5.6, 0, 1.9, 18, 1.9);
-        clump(crown, 0, 6.7, 0, 1.4, 11, 1.6);
-      } else if (type === 'pine') {
-        crownMat = needleMat;
-        limb(trunk, 0, 0, 0, 0, 10.6, 0, 0.28, 0.05, trunkCol, 10);
-        for (let i = 0; i < 7; i++) {
-          const y = 1.9 + i * 1.15, R = 2.6 - i * 0.33, n = 9 - Math.floor(i / 2);
-          for (let k = 0; k < n; k++) {
-            const a = (k / n) * TAU + i * 0.4 + rr() * 0.3, ca = Math.cos(a), sa = Math.sin(a);
-            limb(trunk, 0, y + 0.3, 0, ca * R * 0.85, y - 0.3, sa * R * 0.85, 0.05, 0.015, trunkCol, 4);
-            // Свисающая лапа: карточка хвои от ствола наружу и вниз
-            crown.add(plane, GeoBuilder.mat(ca * R * 0.48, y - 0.1, sa * R * 0.48, -(Math.PI / 2 + 0.35 + rr() * 0.15), Math.atan2(-ca, -sa), Math.PI, R * 0.9, R * 1.08, 1), 0xffffff, 0.12);
-          }
-        }
-        for (let k = 0; k < 3; k++) crown.add(plane, GeoBuilder.mat(0, 10.1, 0, 0, (k * Math.PI) / 3, Math.PI, 1.3, 1.9, 1), 0xffffff, 0.08);
-        for (let k = 0; k < crown.pos.length; k += 3) {
-          const nx = crown.pos[k], nz = crown.pos[k + 2], l = Math.hypot(nx, 0.8, nz);
-          crown.norm[k] = nx / l; crown.norm[k + 1] = 0.8 / l; crown.norm[k + 2] = nz / l;
-        }
-      } else if (type === 'spruce') {
-        // Ель: плотные ярусы лап конусом почти до земли
-        crownMat = needleMat;
-        limb(trunk, 0, 0, 0, 0, 9.6, 0, 0.24, 0.04, trunkCol, 9);
-        for (let i = 0; i < 9; i++) {
-          const y = 1.0 + i * 0.95, R = 2.35 * (1 - i / 10.5), n = Math.max(5, 10 - i);
-          for (let k = 0; k < n; k++) {
-            const a = (k / n) * TAU + i * 0.55 + rr() * 0.25, ca = Math.cos(a), sa = Math.sin(a);
-            crown.add(plane, GeoBuilder.mat(ca * R * 0.5, y - 0.28, sa * R * 0.5, -(Math.PI / 2 + 0.5 + rr() * 0.12), Math.atan2(-ca, -sa), Math.PI, R * 0.95, R * 1.15, 1), 0xffffff, 0.12);
-          }
-        }
-        for (let k = 0; k < 3; k++) crown.add(plane, GeoBuilder.mat(0, 9.4, 0, 0, (k * Math.PI) / 3, Math.PI, 0.9, 1.5, 1), 0xffffff, 0.08);
-        outNormals(crown, 0, 0, 0, 0, 0.8);
-      } else if (type === 'birch') {
-        // Берёза: белый ствол с тёмными отметинами, лёгкая свисающая крона
-        limb(trunk, 0, 0, 0, 0.12, 7.6, 0.06, 0.2, 0.06, 0xd9d5c8, 9);
-        for (let k = 0; k < 9; k++) {
-          const h = 0.5 + k * 0.75 + rr() * 0.3, a = rr() * TAU, rad = 0.2 - h * 0.017;
-          trunk.box(0.09, 0.05 + rr() * 0.05, 0.03, Math.cos(a) * rad + 0.12 * h / 7.6, h, Math.sin(a) * rad + 0.06 * h / 7.6, 0x2a2622, Math.PI / 2 - a, 0, 0, 0.1);
-        }
-        const ends = [];
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * TAU + rr() * 0.6, h = 3.2 + k * 0.62, L = 1.1 + rr() * 0.7;
-          const ex = Math.cos(a) * L, ez = Math.sin(a) * L, ey = h + 0.9 + rr() * 0.5;
-          limb(trunk, 0.06, h, 0.03, ex, ey, ez, 0.06, 0.02, 0xcfcabb, 5);
-          ends.push([ex, ey, ez]);
-        }
-        for (const [x, y, z] of ends) { clump(crown, x, y, z, 1.0, 9, 1.15); clump(crown, x * 1.25, y - 0.7, z * 1.25, 0.7, 5, 1.0); }
-        clump(crown, 0.1, 7.3, 0.05, 1.1, 10, 1.2);
-      } else if (type === 'willow') {
-        // Ива: толстый наклонный ствол, раскидистая крона и свисающие пряди
-        limb(trunk, 0, 0, 0, 0.3, 2.6, 0.1, 0.5, 0.34, trunkCol, 12);
-        const ends = [];
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * TAU + rr() * 0.4, L = 2.0 + rr() * 0.9;
-          const ex = 0.3 + Math.cos(a) * L, ez = 0.1 + Math.sin(a) * L, ey = 4.6 + rr() * 0.8;
-          limb(trunk, 0.3, 2.5, 0.1, ex * 0.6, ey, ez * 0.6, 0.2, 0.09, trunkCol, 7);
-          limb(trunk, ex * 0.6, ey, ez * 0.6, ex, ey - 0.3, ez, 0.09, 0.03, trunkCol, 5);
-          ends.push([ex, ey, ez]);
-        }
-        clump(crown, 0.3, 5.4, 0.1, 2.0, 16, 1.7);
-        for (const [x, y, z] of ends) {
-          clump(crown, x, y, z, 1.1, 8, 1.4);
-          const st0 = crown.pos.length;
-          for (let q2 = 0; q2 < 5; q2++) {
-            const len = 2.2 + rr() * 1.6;
-            crown.add(plane, GeoBuilder.mat(x + (rr() - 0.5) * 1.6, y - len / 2 + 0.2, z + (rr() - 0.5) * 1.6, 0, rr() * TAU, 0, 0.9, len, 1), 0xffffff, 0.14);
-          }
-          outNormals(crown, st0, 0.3, 0, 0.1, 0.7);
-        }
-      } else if (type === 'bush') {
-        // Куст: несколько прутьев и плотная листва у самой земли
-        for (let k = 0; k < 5; k++) { const a = rr() * TAU, L = 0.5 + rr() * 0.5; limb(trunk, 0, 0, 0, Math.cos(a) * L, 0.9 + rr() * 0.6, Math.sin(a) * L, 0.035, 0.012, trunkCol, 4); }
-        clump(crown, 0, 0.85, 0, 1.15, 16, 1.25);
-        clump(crown, 0.5, 0.6, 0.3, 0.8, 8, 1.0);
-        clump(crown, -0.45, 0.65, -0.3, 0.8, 8, 1.0);
-      } else if (type === 'sapling') {
-        limb(trunk, 0, 0, 0, 0.08, 3.4, 0.03, 0.07, 0.02, trunkCol, 6);
-        for (let k = 0; k < 3; k++) { const a = rr() * TAU, h = 1.6 + k * 0.5; limb(trunk, 0.04, h, 0, Math.cos(a) * 0.5, h + 0.5, Math.sin(a) * 0.5, 0.025, 0.01, trunkCol, 4); }
-        clump(crown, 0.06, 2.9, 0.02, 0.85, 10, 0.95);
-        clump(crown, 0, 2.2, 0, 0.6, 5, 0.8);
-      } else if (type === 'deadpine') {
-        limb(trunk, 0, 0, 0, 0, 7.5, 0, 0.26, 0.05, 0x3d342c, 8);
-        for (let i = 0; i < 9; i++) {
-          const a = rr() * TAU, y = 2.2 + i * 0.55, L = 0.6 + rr() * 0.6;
-          limb(trunk, 0, y, 0, Math.cos(a) * L, y - 0.15, Math.sin(a) * L, 0.035, 0.01, 0x3d342c, 4);
+    if (type === 'dead') {
+      branch(0, 0, 0, 0.15, 5.8, 0.05, 0.32, 0.08, deadCol, 8);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * TAU + rr(), h = 2.2 + k * 0.7, L = 1.0 + rr() * 1.2;
+        const ex = Math.cos(a) * L, ez = Math.sin(a) * L, ey = h + 0.6 + rr() * 0.8;
+        limb(trunk, 0.04, h, 0.02, ex, ey, ez, 0.09, 0.03, deadCol, 5);
+        branch(ex, ey, ez, ex * 1.3 + (rr() - 0.5) * 0.5, ey + 0.5, ez * 1.3, 0.03, 0.012, deadCol, 4);
+      }
+    } else if (type === 'poplar') {
+      branch(0, 0, 0, 0, 8.6, 0, 0.26, 0.07, trunkCol, 10);
+      for (let k = 0; k < 4; k++) {
+        const a = rr() * TAU, h = 2.8 + k * 1.3;
+        branch(0, h, 0, Math.cos(a) * 0.7, h + 1.2, Math.sin(a) * 0.7, 0.06, 0.02, trunkCol, 5);
+      }
+      for (let k = 0; k < 9; k++) clump((rr() - 0.5) * 0.4, 3.2 + k * 0.68, (rr() - 0.5) * 0.4, 1.3 * (1 - k / 13), 9, 1.45);
+    } else if (type === 'oak') {
+      branch(0, 0, 0, 0.1, 3.0, 0.05, 0.4, 0.26, trunkCol, 12);
+      const ends = [];
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * TAU + rr() * 0.5, h = 2.4 + rr() * 0.8, L = 1.6 + rr() * 0.8;
+        const ex = Math.cos(a) * L, ez = Math.sin(a) * L, ey = h + 1.6 + rr() * 0.8;
+        branch(0.05, h, 0.02, ex, ey, ez, 0.17, 0.07, trunkCol, 7);
+        branch(ex, ey, ez, ex * 1.35, ey + 0.7, ez * 1.35, 0.07, 0.03, trunkCol, 5);
+        ends.push([ex * 1.2, ey + 0.5, ez * 1.2]);
+      }
+      for (const [x, y, z] of ends) clump(x, y, z, 1.5, 12, 1.7);
+      clump(0, 5.6, 0, 1.9, 18, 1.9);
+      clump(0, 6.7, 0, 1.4, 11, 1.6);
+    } else if (type === 'pine') {
+      needles = true;
+      branch(0, 0, 0, 0, 10.6, 0, 0.28, 0.05, trunkCol, 10);
+      for (let i = 0; i < 7; i++) {
+        const y = 1.9 + i * 1.15, R = 2.6 - i * 0.33, n = low ? 4 : 9 - Math.floor(i / 2), w = low ? 1.9 : 0.9;
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * TAU + i * 0.4 + rr() * 0.3, ca = Math.cos(a), sa = Math.sin(a);
+          branch(0, y + 0.3, 0, ca * R * 0.85, y - 0.3, sa * R * 0.85, 0.05, 0.015, trunkCol, 4);
+          // Свисающая лапа: карточка хвои от ствола наружу и вниз
+          card(GeoBuilder.mat(ca * R * 0.48, y - 0.1, sa * R * 0.48, -(Math.PI / 2 + 0.35 + rr() * 0.15), Math.atan2(-ca, -sa), Math.PI, R * w, R * 1.08, 1), 0.12);
         }
       }
-      const leafCols = T.leaves.map((h) => new THREE.Color(h));
-      const tm = new THREE.InstancedMesh(trunk.build(), bark, list.length);
-      const cm = crown.vertexCount ? new THREE.InstancedMesh(crown.build(), crownMat, list.length) : null;
-      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
-      list.forEach((t, i) => {
-        e.set(r.range(-0.05, 0.05), r() * TAU, r.range(-0.05, 0.05));
-        q.setFromEuler(e);
-        m4.compose(p.set(t.x, t.y, t.z), q, sc.set(t.s, t.s * r.range(0.9, 1.15), t.s));
-        t.q = q.clone(); t.sc = sc.clone(); t.mesh = tm; t.crown = cm; t.i = i;
-        tm.setMatrixAt(i, m4);
-        if (cm) {
-          cm.setMatrixAt(i, m4);
-          const lc = leafCols[i % leafCols.length].clone();
-          const lt = LEAF_TINT[type];
-          if (lt) { lc.r *= lt[0]; lc.g *= lt[1]; lc.b *= lt[2]; }
-          if (this.def.theme === 'winter') lc.lerp(new THREE.Color(0xffffff), 0.12);
-          cm.setColorAt(i, lc);
+      for (let k = 0; k < (low ? 2 : 3); k++) card(GeoBuilder.mat(0, 10.1, 0, 0, (k * Math.PI) / (low ? 2 : 3), Math.PI, 1.3, 1.9, 1), 0.08);
+      outNormals(crown, 0, 0, 0, 0, 0.8);
+    } else if (type === 'spruce') {
+      // Ель: плотные ярусы лап конусом почти до земли
+      needles = true;
+      branch(0, 0, 0, 0, 9.6, 0, 0.24, 0.04, trunkCol, 9);
+      for (let i = 0; i < 9; i++) {
+        const y = 1.0 + i * 0.95, R = 2.35 * (1 - i / 10.5), n = low ? 4 : Math.max(5, 10 - i), w = low ? 1.8 : 0.95;
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * TAU + i * 0.55 + rr() * 0.25, ca = Math.cos(a), sa = Math.sin(a);
+          card(GeoBuilder.mat(ca * R * 0.5, y - 0.28, sa * R * 0.5, -(Math.PI / 2 + 0.5 + rr() * 0.12), Math.atan2(-ca, -sa), Math.PI, R * w, R * 1.15, 1), 0.12);
         }
-      });
-      tm.castShadow = true; tm.receiveShadow = true;
-      this.group.add(tm);
-      if (cm) { cm.castShadow = true; cm.receiveShadow = true; this.group.add(cm); }
+      }
+      for (let k = 0; k < (low ? 2 : 3); k++) card(GeoBuilder.mat(0, 9.4, 0, 0, (k * Math.PI) / (low ? 2 : 3), Math.PI, 0.9, 1.5, 1), 0.08);
+      outNormals(crown, 0, 0, 0, 0, 0.8);
+    } else if (type === 'birch') {
+      // Берёза: белый ствол с тёмными отметинами, лёгкая свисающая крона
+      branch(0, 0, 0, 0.12, 7.6, 0.06, 0.2, 0.06, 0xd9d5c8, 9);
+      for (let k = 0; k < 9; k++) {
+        const h = 0.5 + k * 0.75 + rr() * 0.3, a = rr() * TAU, rad = 0.2 - h * 0.017, w = 0.05 + rr() * 0.05;
+        if (!low) trunk.box(0.09, w, 0.03, Math.cos(a) * rad + 0.12 * h / 7.6, h, Math.sin(a) * rad + 0.06 * h / 7.6, 0x2a2622, Math.PI / 2 - a, 0, 0, 0.1);
+      }
+      const ends = [];
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * TAU + rr() * 0.6, h = 3.2 + k * 0.62, L = 1.1 + rr() * 0.7;
+        const ex = Math.cos(a) * L, ez = Math.sin(a) * L, ey = h + 0.9 + rr() * 0.5;
+        branch(0.06, h, 0.03, ex, ey, ez, 0.06, 0.02, 0xcfcabb, 5);
+        ends.push([ex, ey, ez]);
+      }
+      for (const [x, y, z] of ends) { clump(x, y, z, 1.0, 9, 1.15); clump(x * 1.25, y - 0.7, z * 1.25, 0.7, 5, 1.0); }
+      clump(0.1, 7.3, 0.05, 1.1, 10, 1.2);
+    } else if (type === 'willow') {
+      // Ива: толстый наклонный ствол, раскидистая крона и свисающие пряди
+      branch(0, 0, 0, 0.3, 2.6, 0.1, 0.5, 0.34, trunkCol, 12);
+      const ends = [];
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * TAU + rr() * 0.4, L = 2.0 + rr() * 0.9;
+        const ex = 0.3 + Math.cos(a) * L, ez = 0.1 + Math.sin(a) * L, ey = 4.6 + rr() * 0.8;
+        branch(0.3, 2.5, 0.1, ex * 0.6, ey, ez * 0.6, 0.2, 0.09, trunkCol, 7);
+        branch(ex * 0.6, ey, ez * 0.6, ex, ey - 0.3, ez, 0.09, 0.03, trunkCol, 5);
+        ends.push([ex, ey, ez]);
+      }
+      clump(0.3, 5.4, 0.1, 2.0, 16, 1.7);
+      for (const [x, y, z] of ends) {
+        clump(x, y, z, 1.1, 8, 1.4);
+        const st0 = crown.pos.length;
+        for (let q2 = 0; q2 < (low ? 2 : 5); q2++) {
+          const len = 2.2 + rr() * 1.6;
+          card(GeoBuilder.mat(x + (rr() - 0.5) * 1.6, y - len / 2 + 0.2, z + (rr() - 0.5) * 1.6, 0, rr() * TAU, 0, low ? 1.8 : 0.9, len, 1), 0.14);
+        }
+        outNormals(crown, st0, 0.3, 0, 0.1, 0.7);
+      }
+    } else if (type === 'bush') {
+      // Куст: несколько прутьев и плотная листва у самой земли
+      for (let k = 0; k < 5; k++) { const a = rr() * TAU, L = 0.5 + rr() * 0.5; branch(0, 0, 0, Math.cos(a) * L, 0.9 + rr() * 0.6, Math.sin(a) * L, 0.035, 0.012, trunkCol, 4); }
+      clump(0, 0.85, 0, 1.15, 16, 1.25);
+      clump(0.5, 0.6, 0.3, 0.8, 8, 1.0);
+      clump(-0.45, 0.65, -0.3, 0.8, 8, 1.0);
+    } else if (type === 'sapling') {
+      limb(trunk, 0, 0, 0, 0.08, 3.4, 0.03, 0.07, 0.02, trunkCol, low ? 4 : 5);
+      for (let k = 0; k < 3; k++) { const a = rr() * TAU, h = 1.6 + k * 0.5; branch(0.04, h, 0, Math.cos(a) * 0.5, h + 0.5, Math.sin(a) * 0.5, 0.025, 0.01, trunkCol, 4); }
+      clump(0.06, 2.9, 0.02, 0.85, 10, 0.95);
+      clump(0, 2.2, 0, 0.6, 5, 0.8);
+    } else if (type === 'deadpine') {
+      branch(0, 0, 0, 0, 7.5, 0, 0.26, 0.05, 0x3d342c, 8);
+      for (let i = 0; i < 9; i++) {
+        const a = rr() * TAU, y = 2.2 + i * 0.55, L = 0.6 + rr() * 0.6;
+        branch(0, y, 0, Math.cos(a) * L, y - 0.15, Math.sin(a) * L, 0.035, 0.01, 0x3d342c, 4);
+      }
     }
+    return { trunk, crown, needles };
   }
   buildRocks() {
     const n = this.def.rocks || 0;
@@ -1605,10 +1635,20 @@ export class World {
     g.computeVertexNormals();
     g.computeBoundingSphere();
     const tmat = textured ? this.gfx.terrain(winter ? ['snow', 'slush', 'dirt', 'rock'] : ['grass', 'mud', 'dirt', 'rock'], { rough: winter ? [0.8, 0.75, 0.9, 0.85] : [0.95, 0.62, 0.9, 0.85] }) : this.mat();
-    const terrain = new THREE.Mesh(g, tmat);
-    terrain.receiveShadow = true;
-    this.group.add(terrain);
-    this.terrainMesh = terrain;
+    // Рельеф режем на квадраты по 75 м: рисуются только те, что в кадре. Рисуем его после построек —
+    // закрытые ими пиксели земли (самый дорогой материал) видеокарта пропустит
+    this.terrainMesh = { geometry: g };
+    const CH = 75;
+    for (let cj = 0; cj < N; cj += CH) for (let ci = 0; ci < N; ci += CH) {
+      const list = new Uint32Array(CH * CH * 6);
+      let w = 0;
+      for (let j = cj; j < cj + CH; j++) { const from = (j * N + ci) * 6; list.set(idx.subarray(from, from + CH * 6), w); w += CH * 6; }
+      const m = new THREE.Mesh(partGeometry(g, list, 4), tmat);
+      m.receiveShadow = true;
+      m.renderOrder = 1;
+      m.name = 'terrain';
+      this.group.add(m);
+    }
 
     // Дальняя земля за краем карты
     const outer = new THREE.Shape([new THREE.Vector2(-700, -700), new THREE.Vector2(700, -700), new THREE.Vector2(700, 700), new THREE.Vector2(-700, 700)]);
@@ -1639,11 +1679,15 @@ export class World {
 
     for (const [kind, b] of Object.entries(this.sb.b)) {
       if (!b.vertexCount) continue;
-      const sm = new THREE.Mesh(b.build(), this.mat(kind));
-      sm.castShadow = true;
-      sm.receiveShadow = true;
-      this.group.add(sm);
-      this.kindMesh[kind] = sm;
+      const geo = b.build(), mat = this.mat(kind);
+      this.kindMesh[kind] = { geometry: geo };
+      for (const part of geo.index.count > 24000 ? splitGeometry(geo, 3, HALF) : [geo]) {
+        const sm = new THREE.Mesh(part, mat);
+        sm.castShadow = true;
+        sm.receiveShadow = true;
+        sm.name = 'static:' + kind;
+        this.group.add(sm);
+      }
     }
     this.sb = null;
   }
@@ -1859,6 +1903,8 @@ export class World {
     this.minimap = cv;
   }
 
+  // Перед отрисовкой: какие деревья видны, какие вблизи, а какие только бросают тень
+  cull(view, nearR) { for (const f of this.treeFields) f.update(view, nearR); }
   update(dt) {
     for (const m of this.windmills) m.rotation.z += dt * 0.35;
     // Падающие деревья: наклон ускоряется, как у настоящего ствола; у земли — удар и пыль
@@ -1871,8 +1917,8 @@ export class World {
       if (done) f.a = maxA;
       _fq.setFromAxisAngle(_fa.set(f.dz, 0, -f.dx), f.a).multiply(t.q);
       _fm.compose(_fp.set(t.x, t.y, t.z), _fq, t.sc);
-      t.mesh.setMatrixAt(t.i, _fm); t.mesh.instanceMatrix.needsUpdate = true;
-      if (t.crown) { t.crown.setMatrixAt(t.i, _fm); t.crown.instanceMatrix.needsUpdate = true; }
+      t.m.set(_fm.elements);
+      t.r = Math.max(t.r, t.h * 1.1); // лежащее дерево вытянуто в сторону
       if (done) { this.falling.splice(i, 1); if (this.onTreeFall) this.onTreeFall(t, true); }
     }
   }

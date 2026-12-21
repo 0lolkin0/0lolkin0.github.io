@@ -1,25 +1,27 @@
 // Пост-обработка и настройки графики.
-// Конвейер: G-буфер (глубина + нормали) → затенение GTAO → отражения в лужах (SSR) → атмосферный туман
+// Конвейер: G-буфер (глубина + нормали) → сцена → затенение GTAO → отражения в лужах (SSR) → атмосферный туман
 // с подсветкой от солнца → лучи солнца → размытие в движении → глубина резкости в прицеле → оружие →
 // свечение → тональная кривая → плёнка и резкость → SMAA / FXAA.
+// Сглаживание MSAA включено только у буфера, куда рисуются сцена и оружие: эффектам поверх готовой картинки
+// оно ничего не даёт, а стоит вчетверо больше памяти и времени
 import * as THREE from './three.module.min.js';
-import { EffectComposer } from './addons/postprocessing/EffectComposer.js';
-import { RenderPass } from './addons/postprocessing/RenderPass.js';
+import { Pass, FullScreenQuad } from './addons/postprocessing/Pass.js';
 import { ShaderPass } from './addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from './addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './addons/postprocessing/OutputPass.js';
 import { GTAOPass } from './addons/postprocessing/GTAOPass.js';
 import { SMAAPass } from './addons/postprocessing/SMAAPass.js';
 import { FXAAShader } from './addons/shaders/FXAAShader.js';
+import { FOLIAGE_WIND } from './gfx.js';
 
 // ---------- Настройки графики ----------
 // base — уровень «базовых» систем (облака, число частиц, рельеф в высоком качестве): 0..3
 export const GFX_PRESETS = {
-  low: { base: 0, res: 100, aa: 'off', shadows: 0, ao: false, ssr: false, atmo: false, godrays: false, mblur: false, dof: false, bloom: false, film: false, sharpen: 0, grass: 0, lights: 2, tex: 0, tone: 'aces' },
-  medium: { base: 1, res: 100, aa: 'msaa4', shadows: 1, ao: false, ssr: false, atmo: false, godrays: false, mblur: false, dof: false, bloom: false, film: false, sharpen: 0, grass: 1, lights: 3, tex: 1, tone: 'aces' },
-  high: { base: 2, res: 100, aa: 'msaa4', shadows: 2, ao: true, ssr: false, atmo: true, godrays: true, mblur: false, dof: true, bloom: true, film: true, sharpen: 0.3, grass: 2, lights: 4, tex: 1, tone: 'aces' },
-  ultra: { base: 3, res: 100, aa: 'msaa4', shadows: 3, ao: true, ssr: true, atmo: true, godrays: true, mblur: true, dof: true, bloom: true, film: true, sharpen: 0.3, grass: 3, lights: 6, tex: 2, tone: 'aces' },
-  epic: { base: 3, res: 125, aa: 'msaa8', shadows: 4, ao: true, ssr: true, atmo: true, godrays: true, mblur: true, dof: true, bloom: true, film: true, sharpen: 0.25, grass: 4, lights: 8, tex: 2, tone: 'aces' },
+  low: { base: 0, res: 100, detail: 0, aa: 'off', shadows: 0, ao: false, ssr: false, atmo: false, godrays: false, mblur: false, dof: false, bloom: false, film: false, sharpen: 0, grass: 0, lights: 2, tex: 0, tone: 'aces' },
+  medium: { base: 1, res: 100, detail: 0, aa: 'msaa4', shadows: 1, ao: false, ssr: false, atmo: false, godrays: false, mblur: false, dof: false, bloom: false, film: false, sharpen: 0, grass: 1, lights: 3, tex: 1, tone: 'aces' },
+  high: { base: 2, res: 100, detail: 1, aa: 'msaa4', shadows: 2, ao: true, ssr: false, atmo: true, godrays: true, mblur: false, dof: true, bloom: true, film: true, sharpen: 0.3, grass: 2, lights: 4, tex: 1, tone: 'aces' },
+  ultra: { base: 3, res: 100, detail: 2, aa: 'msaa4', shadows: 3, ao: true, ssr: true, atmo: true, godrays: true, mblur: true, dof: true, bloom: true, film: true, sharpen: 0.3, grass: 3, lights: 6, tex: 2, tone: 'aces' },
+  epic: { base: 3, res: 125, detail: 3, aa: 'msaa8', shadows: 4, ao: true, ssr: true, atmo: true, godrays: true, mblur: true, dof: true, bloom: true, film: true, sharpen: 0.25, grass: 4, lights: 8, tex: 2, tone: 'aces' },
 };
 export const GFX_KEYS = Object.keys(GFX_PRESETS.ultra);
 // Тени: размер карты, радиус вокруг камеры, как часто обновлять (в кадрах), мягкие
@@ -46,8 +48,9 @@ export const TONE = {
 export function needsPost(o) {
   return o.ao || o.ssr || o.atmo || o.godrays || o.mblur || o.dof || o.bloom || o.film || o.sharpen > 0 || o.aa === 'fxaa' || o.aa === 'smaa' || o.aa === 'msaa8';
 }
-// Слой 1 — объекты, которых нет в G-буфере: небо, частицы, трава, листва (у них прозрачные края)
-export const LAYER_NO_GBUFFER = 1;
+// Слой 1 — объекты, которых нет в G-буфере: небо, частицы, трава. Слой 2 — листва деревьев: в G-буфер её рисует
+// отдельный материал, который вырезает прозрачные края карточек
+export const LAYER_NO_GBUFFER = 1, LAYER_FOLIAGE = 2;
 
 // ---------- Шейдеры ----------
 const VS = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
@@ -176,8 +179,6 @@ const GodRaysShader = {
     uniform sampler2D tDiffuse; uniform sampler2D tDepth; uniform vec2 uSun; uniform float uFade, uIntensity, uAspect; uniform vec3 uSunCol;
     varying vec2 vUv;
     void main() {
-      vec4 col = texture2D(tDiffuse, vUv);
-      if (uFade <= 0.001) { gl_FragColor = col; return; }
       vec2 dir = uSun - vUv;
       float dsun = length(dir * vec2(uAspect, 1.0));
       vec2 st = dir / 56.0 * 0.92;
@@ -191,7 +192,7 @@ const GodRaysShader = {
         illum *= 0.968;
       }
       acc /= 56.0;
-      gl_FragColor = vec4(col.rgb + uSunCol * acc * uIntensity * uFade * (0.3 + exp(-dsun * 1.8)), col.a);
+      gl_FragColor = vec4(uSunCol * acc * uIntensity * uFade * (0.3 + exp(-dsun * 1.8)), 1.0);
     }`,
 };
 
@@ -275,17 +276,68 @@ function shaderPass(def) {
   const p = new ShaderPass(new THREE.ShaderMaterial({ uniforms: def.uniforms(), vertexShader: VS, fragmentShader: def.fragmentShader, depthTest: false, depthWrite: false }));
   return p;
 }
+const COPY_FS = 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }';
+const copyMat = (src, dst) => new THREE.ShaderMaterial({
+  uniforms: { tDiffuse: { value: null } }, vertexShader: VS, fragmentShader: COPY_FS, depthTest: false, depthWrite: false,
+  transparent: true, blending: THREE.CustomBlending, blendSrc: src, blendDst: dst, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+});
+// Лучи солнца — мягкий низкочастотный эффект: считаем в половинном разрешении и прибавляем к кадру
+class RaysPass extends Pass {
+  constructor() {
+    super();
+    this.needsSwap = false;
+    this.mat = new THREE.ShaderMaterial({ uniforms: GodRaysShader.uniforms(), vertexShader: VS, fragmentShader: GodRaysShader.fragmentShader, depthTest: false, depthWrite: false });
+    this.uniforms = this.mat.uniforms;
+    this.add = copyMat(THREE.OneFactor, THREE.OneFactor);
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.quad = new FullScreenQuad(null);
+  }
+  setSize(w, h) { this.rt.setSize(Math.max(8, w >> 1), Math.max(8, h >> 1)); }
+  render(r, write, read) {
+    if (this.uniforms.uFade.value <= 0.001) return;
+    this.uniforms.tDiffuse.value = read.texture;
+    this.quad.material = this.mat;
+    r.setRenderTarget(this.rt); this.quad.render(r);
+    this.add.uniforms.tDiffuse.value = this.rt.texture;
+    this.quad.material = this.add;
+    r.setRenderTarget(read); this.quad.render(r);
+  }
+  dispose() { this.rt.dispose(); this.mat.dispose(); this.add.dispose(); }
+}
+// Нормали листвы для G-буфера: карточки с вырезанными по альфе краями, качаются вместе с настоящей листвой
+const LEAF_VS = `
+  varying vec2 vUv; varying vec3 vN;
+  uniform float uTime; uniform float uWind;
+  void main() {
+    vUv = uv;
+    vec4 p = vec4(position, 1.0); vec3 n = normal;
+    #ifdef USE_INSTANCING
+      vec3 fip = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+      FOLIAGE_WIND
+      p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
+    #endif
+    vN = normalize(normalMatrix * n);
+    gl_Position = projectionMatrix * modelViewMatrix * p;
+  }`;
+const LEAF_FS = `
+  #include <packing>
+  uniform sampler2D map; varying vec2 vUv; varying vec3 vN;
+  void main() { if (texture2D(map, vUv).a < 0.5) discard; gl_FragColor = vec4(packNormalToRGB(normalize(vN)), 1.0); }`;
 
 // ---------- Конвейер ----------
 const _v = new THREE.Vector3(), _f = new THREE.Vector3(), _m = new THREE.Matrix4();
 export class Post {
-  // o — настройки графики, env — свет и погода карты: { sunDir, sunCol, fogCol, skyTop, skyHor, wet, rain, fogDensity }
-  constructor(renderer, scene, camera, vmScene, vmCam, o, env) {
+  // o — настройки графики, env — свет и погода карты: { sunDir, sunCol, fogCol, skyTop, skyHor, wet, rain, fogDensity },
+  // gfx — общие материалы (время и ветер для листвы)
+  constructor(renderer, scene, camera, vmScene, vmCam, o, env, gfx) {
     this.r = renderer; this.scene = scene; this.camera = camera; this.o = o; this.env = env;
+    this.vmScene = vmScene; this.vmCam = vmCam;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const samples = o.aa === 'msaa8' ? 8 : o.aa === 'msaa4' ? 4 : 0;
-    this.rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples });
-    this.composer = new EffectComposer(renderer, this.rt);
+    // ms — сцена и оружие (с MSAA и глубиной), a и b — обычные буферы, между которыми передают картинку эффекты
+    this.ms = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples, resolveDepthBuffer: false });
+    this.a = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, depthBuffer: false });
+    this.b = this.a.clone();
     this.needG = !!(o.ao || o.ssr || o.atmo || o.godrays || o.mblur || o.dof);
     if (this.needG) {
       this.gDepth = new THREE.DepthTexture(size.x, size.y);
@@ -293,20 +345,23 @@ export class Post {
       this.gbuf = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: this.gDepth });
       this.normalMat = new THREE.MeshNormalMaterial();
       this.normalMat.blending = THREE.NoBlending;
+      this.leafMat = new THREE.ShaderMaterial({
+        uniforms: { map: { value: null }, uTime: gfx.time, uWind: gfx.wind }, side: THREE.DoubleSide,
+        vertexShader: LEAF_VS.replace('FOLIAGE_WIND', FOLIAGE_WIND.replaceAll('transformed', 'p')), fragmentShader: LEAF_FS,
+      });
     }
     this.depthPasses = [];
-    const C = this.composer;
-    this.main = new RenderPass(scene, camera);
-    C.addPass(this.main);
+    this.passes = [];
+    const add = (p) => { this.passes.push(p); return p; };
     if (o.ao) {
-      this.gtao = new GTAOPass(scene, camera, size.x, size.y);
+      this.gtao = new GTAOPass(scene, camera, 8, 8);
       this.gtao.setGBuffer(this.gDepth, this.gbuf.texture);
       this.gtao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.6, thickness: 1.5, scale: 1.15, samples: 16, distanceFallOff: 1 });
       this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
       this.gtao.blendIntensity = 0.95;
-      C.addPass(this.gtao);
+      add(this.gtao);
     }
-    const addDepth = (def) => { const p = shaderPass(def); p.uniforms.tDepth.value = this.gDepth; this.depthPasses.push(p); C.addPass(p); return p; };
+    const addDepth = (def) => { const p = shaderPass(def); p.uniforms.tDepth.value = this.gDepth; this.depthPasses.push(p); return add(p); };
     if (o.ssr && env.wet > 0) {
       this.ssr = addDepth(SSRShader);
       this.ssr.uniforms.tNormal.value = this.gbuf.texture;
@@ -319,42 +374,38 @@ export class Post {
       u.uSunDir.value.copy(env.sunDir); u.uSunCol.value.copy(env.sunCol); u.uFogCol.value.copy(env.fogCol); u.uDensity.value = env.fogDensity;
     }
     if (o.godrays) {
-      this.rays = shaderPass(GodRaysShader);
+      this.rays = add(new RaysPass());
       this.rays.uniforms.tDepth.value = this.gDepth;
       this.rays.uniforms.uSunCol.value.copy(env.sunCol);
-      C.addPass(this.rays);
     }
     if (o.mblur) this.mblur = addDepth(MotionBlurShader);
     if (o.dof) this.dof = addDepth(DofShader);
-    this.vm = new RenderPass(vmScene, vmCam);
-    this.vm.clear = false;
-    this.vm.clearDepth = true;
-    C.addPass(this.vm);
+    this.vmMark = this.passes.length; // после этих проходов поверх кадра рисуется оружие
+    this.over = copyMat(THREE.OneFactor, THREE.OneMinusSrcAlphaFactor);
+    this.quad = new FullScreenQuad(this.over);
     if (o.bloom) {
       this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.32, 0.55, 0.92);
       // Свечение считаем в половинном разрешении — его всё равно размывают
       const bs = this.bloom.setSize.bind(this.bloom);
       this.bloom.setSize = (w, h) => bs(Math.max(64, Math.round(w * 0.5)), Math.max(64, Math.round(h * 0.5)));
-      C.addPass(this.bloom);
+      add(this.bloom);
     }
-    C.addPass(new OutputPass());
-    this.grade = shaderPass(GradeShader);
+    add(new OutputPass());
+    this.grade = add(shaderPass(GradeShader));
     const g = this.grade.uniforms;
     g.uSharp.value = o.sharpen || 0;
     g.uGrain.value = o.film ? 0.014 : 0;
     g.uCA.value = o.film ? 0.0025 : 0;
     g.uVignette.value = o.film ? 0.95 : 0.55;
     g.uSepia.value = o.film ? 0.1 : 0.04;
-    C.addPass(this.grade);
-    if (o.aa === 'smaa') { this.smaa = new SMAAPass(size.x, size.y); C.addPass(this.smaa); }
-    else if (o.aa === 'fxaa') { this.fxaa = new ShaderPass(FXAAShader); C.addPass(this.fxaa); }
+    if (o.aa === 'smaa') this.smaa = add(new SMAAPass(size.x, size.y));
+    else if (o.aa === 'fxaa') this.fxaa = add(new ShaderPass(FXAAShader));
     this.prevVP = new THREE.Matrix4();
     this.prevPos = new THREE.Vector3(1e9, 0, 0);
     this.prevDir = new THREE.Vector3(0, 0, -1);
     this.prevFov = 0;
     this.setSize(renderer);
   }
-  setScene(scene) { this.main.scene = scene; this.scene = scene; if (this.gtao) this.gtao.scene = scene; }
   // Погода меняется по ходу боя: fog — множитель густоты тумана, sun — яркости солнца, wet — мокрой земли
   setWeather(fog, sun, wet) {
     const env = this.env;
@@ -368,30 +419,51 @@ export class Post {
   setSize(renderer) {
     const pr = renderer.getPixelRatio();
     const w = Math.round(innerWidth * pr), h = Math.round(innerHeight * pr);
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(innerWidth, innerHeight);
-    if (this.gbuf) this.gbuf.setSize(w, h);
-    if (this.gtao) this.gtao.setSize(w, h);
+    for (const t of [this.ms, this.a, this.b, this.gbuf]) if (t) t.setSize(w, h);
+    for (const p of this.passes) p.setSize(w, h);
+    if (this.gtao) {
+      // Затенение плавное: его считаем в половинном разрешении, а сглаживание по глубине и нормалям — в полном,
+      // поэтому края остаются чёткими
+      const hw = Math.max(8, w >> 1), hh = Math.max(8, h >> 1);
+      this.gtao.gtaoRenderTarget.setSize(hw, hh);
+      this.gtao.gtaoMaterial.uniforms.resolution.value.set(hw, hh);
+      this.gtao.normalRenderTarget.setSize(8, 8); // собственный G-буфер прохода не нужен — есть общий
+    }
     this.grade.uniforms.uTexel.value.set(1 / w, 1 / h);
     if (this.dof) this.dof.uniforms.uTexel.value.set(1 / w, 1 / h), (this.dof.uniforms.uMaxPx.value = 7 * h / 1080 + 2);
     if (this.fxaa) this.fxaa.material.uniforms.resolution.value.set(1 / w, 1 / h);
     if (this.rays) this.rays.uniforms.uAspect.value = w / h;
   }
-  // Проход нормалей и глубины для эффектов: без неба, частиц, травы и листвы
+  // Проход нормалей и глубины для эффектов: без неба, частиц и травы; листва — отдельно, с вырезанными краями
   renderGBuffer() {
     const r = this.r, cam = this.camera, sc = this.scene;
-    const mask = cam.layers.mask, bg = sc.background, ac = r.autoClear;
+    const mask = cam.layers.mask, bg = sc.background;
     const cc = r.getClearColor(this._cc || (this._cc = new THREE.Color())), ca = r.getClearAlpha();
     cam.layers.set(0);
     sc.overrideMaterial = this.normalMat; sc.background = null;
     r.setRenderTarget(this.gbuf);
     r.setClearColor(0x7777ff, 1); r.clear();
     r.render(sc, cam);
+    cam.layers.set(LAYER_FOLIAGE);
+    sc.overrideMaterial = this.leafMat;
+    r.render(sc, cam);
     sc.overrideMaterial = null; sc.background = bg;
     cam.layers.mask = mask;
     r.setClearColor(cc, ca);
-    r.autoClear = ac;
     r.setRenderTarget(null);
+  }
+  // Оружие в руках: рисуем в тот же буфер с MSAA и накладываем на обработанный кадр по покрытию
+  renderVm(read) {
+    const r = this.r;
+    r.setRenderTarget(this.ms);
+    if (read === this.ms) { r.clearDepth(); r.render(this.vmScene, this.vmCam); return; } // эффектов ещё не было — прямо поверх сцены
+    const cc = r.getClearColor(this._cc || (this._cc = new THREE.Color())), ca = r.getClearAlpha();
+    r.setClearColor(0x000000, 0); r.clear();
+    r.render(this.vmScene, this.vmCam);
+    r.setClearColor(cc, ca);
+    this.over.uniforms.tDiffuse.value = this.ms.texture;
+    r.setRenderTarget(read);
+    this.quad.render(r);
   }
   // ctx: { time, damage, ads (0..1), showVm }
   render(ctx) {
@@ -427,19 +499,30 @@ export class Post {
       }
       if (this.dof) { this.dof.uniforms.uAmount.value = ctx.ads || 0; this.dof.enabled = (ctx.ads || 0) > 0.01; }
     }
-    this.vm.enabled = !!ctx.showVm;
     this.grade.uniforms.uTime.value = ctx.time;
     this.grade.uniforms.uDamage.value = ctx.damage || 0;
-    this.composer.render();
+    const r = this.r, auto = r.autoClear, P = this.passes;
+    r.autoClear = false;
+    r.setRenderTarget(this.ms);
+    r.clear();
+    r.render(this.scene, cam);
+    let read = this.ms, write = this.a, last = P.length - 1;
+    for (let i = 0; i < P.length; i++) {
+      if (i === this.vmMark && ctx.showVm) this.renderVm(read);
+      const p = P[i];
+      if (!p.enabled) continue;
+      p.renderToScreen = i === last;
+      p.render(r, write, read, 0.016, false);
+      if (p.needsSwap) { const next = read === this.ms ? this.b : read; read = write; write = next; }
+    }
+    r.setRenderTarget(null);
+    r.autoClear = auto;
     this.prevVP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   }
   dispose() {
-    this.composer.dispose();
-    this.rt.dispose();
-    if (this.gbuf) this.gbuf.dispose();
-    if (this.gDepth) this.gDepth.dispose();
-    if (this.gtao) this.gtao.dispose();
-    if (this.smaa) this.smaa.dispose();
-    if (this.bloom) this.bloom.dispose();
+    for (const t of [this.ms, this.a, this.b, this.gbuf, this.gDepth]) if (t) t.dispose();
+    for (const p of this.passes) if (p.dispose) p.dispose();
+    this.over.dispose();
+    if (this.leafMat) { this.leafMat.dispose(); this.normalMat.dispose(); }
   }
 }

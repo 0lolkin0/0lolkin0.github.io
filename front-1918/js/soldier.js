@@ -1,10 +1,11 @@
 // Солдат (общий для игрока и ботов): движение, стойки (стоя/присев/лёжа), основное и личное оружие, урон.
 // Плюс отрисовка всех солдат инстансами
 import * as THREE from './three.module.min.js';
-import { clamp, lerp, DEG, TAU, dirFromYawPitch, angleDiff } from './util.js';
+import { clamp, lerp, DEG, TAU, dirFromYawPitch, angleDiff, lowDetail } from './util.js';
 import { TEAMS, WEAPONS, CLASS_BY_ID, SIGHTS, sightZoom } from './config.js';
 import { PLAY } from './world.js';
 import { torsoGeo, thighGeo, shinGeo, armsGeo, maskGeo, WEAPON_IDS } from './models.js';
+import { dualCount, markRange } from './lod.js';
 
 const GRAV = 15;
 const _push = {};
@@ -372,26 +373,28 @@ export class Soldier {
 export class SoldierRenderer {
   constructor(scene, perTeam, gfx) {
     const mat = gfx ? gfx.triplanar('fabric', { local: true, scale: 5, roughness: 0.88, strength: 0.7, env: 0.5 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.meshes = [];
+    const mk = (geo, n, name) => {
+      const m = dualCount(new THREE.InstancedMesh(geo, mat, n));
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      m.name = 'soldier:' + name;
+      m.n = 0; m.vis = 0;
+      m.setCounts(0, 0);
+      scene.add(m);
+      this.meshes.push(m);
+      return m;
+    };
+    // У каждой части тела две модели: подробная вблизи и упрощённая вдали
+    const two = (make, n, name) => [mk(make(), n, name), mk(lowDetail(make), n, name + ':far')];
     this.teams = [0, 1].map((t) => {
-      const mk = (geo, n) => {
-        const m = new THREE.InstancedMesh(geo, mat, n);
-        m.frustumCulled = false;
-        m.castShadow = true;
-        m.receiveShadow = true;
-        m.count = 0;
-        m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        scene.add(m);
-        return m;
-      };
       const arms = {};
-      for (const w of WEAPON_IDS) arms[w] = mk(armsGeo(t, w), perTeam);
-      return { thigh: mk(thighGeo(t), perTeam * 2), shin: mk(shinGeo(t), perTeam * 2), torso: mk(torsoGeo(t), perTeam), arms };
+      for (const w of WEAPON_IDS) arms[w] = two(() => armsGeo(t, w), perTeam, 'arms');
+      return { thigh: two(() => thighGeo(t), perTeam * 2, 'thigh'), shin: two(() => shinGeo(t), perTeam * 2, 'shin'), torso: two(() => torsoGeo(t), perTeam, 'torso'), arms };
     });
     // Противогазы — одна сетка на обе стороны, ставится на голову поверх лица
-    this.mask = new THREE.InstancedMesh(maskGeo(), mat, perTeam * 2);
-    this.mask.frustumCulled = false; this.mask.castShadow = true; this.mask.count = 0;
-    this.mask.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    scene.add(this.mask);
+    this.mask = mk(maskGeo(), perTeam * 2, 'mask');
     // Шаблонный скелет
     const O = () => new THREE.Object3D();
     this.root = O(); this.hip = O(); this.torso = O(); this.arms = O();
@@ -464,34 +467,36 @@ export class SoldierRenderer {
     }
     r.updateMatrixWorld(true);
   }
-  update(soldiers, time, hide, camPos) {
-    for (const T of this.teams) {
-      T.n = 0; T.l = 0; T.an = {};
-      for (const w of WEAPON_IDS) T.an[w] = 0;
-    }
-    let mn = 0;
+  // view — что видит камера (lod.js), nearR — до какого расстояния рисуется подробная модель
+  update(soldiers, time, hide, view, nearR = 30) {
+    const seen = this._seen || (this._seen = []), shade = this._shade || (this._shade = []);
+    seen.length = shade.length = 0;
     for (const s of soldiers) {
       if (s === hide || s.inside) continue;
       if (s.state === 'dead' && s.lieT >= 1 && s.game.time - s.deadAt > 9) continue;
-      if (camPos && s.pos.distanceToSquared(camPos) > 300 * 300) continue;
-      const T = this.teams[s.team];
-      this.pose(s, time);
-      T.torso.setMatrixAt(T.n, this.torso.matrixWorld);
-      if (s.maskT > 0.5 && mn < this.mask.instanceMatrix.count) this.mask.setMatrixAt(mn++, this.torso.matrixWorld);
-      const wid = s.weapon.id;
-      T.arms[wid].setMatrixAt(T.an[wid]++, this.arms.matrixWorld);
-      T.thigh.setMatrixAt(T.l, this.thL.matrixWorld);
-      T.shin.setMatrixAt(T.l++, this.shL.matrixWorld);
-      T.thigh.setMatrixAt(T.l, this.thR.matrixWorld);
-      T.shin.setMatrixAt(T.l++, this.shR.matrixWorld);
-      T.n++;
+      const p = s.pos, y = p.y + 0.9;
+      const vis = view.sees(p.x, y, p.z, 1.6);
+      if (!vis && !view.shades(p.x, y, p.z, 1.4, 1.8)) continue;
+      s.lod = view.dist2(p.x, p.z) < nearR * nearR * (s.lod === 0 ? 1.15 : 1) ? 0 : 1;
+      (vis ? seen : shade).push(s);
     }
-    this.mask.count = mn;
-    this.mask.instanceMatrix.needsUpdate = true;
-    for (const T of this.teams) {
-      T.torso.count = T.n; T.thigh.count = T.l; T.shin.count = T.l;
-      T.torso.instanceMatrix.needsUpdate = true; T.thigh.instanceMatrix.needsUpdate = true; T.shin.instanceMatrix.needsUpdate = true;
-      for (const w of WEAPON_IDS) { T.arms[w].count = T.an[w]; T.arms[w].instanceMatrix.needsUpdate = true; }
+    for (const m of this.meshes) m.n = 0;
+    for (const s of seen) this.put(s, time);
+    for (const m of this.meshes) m.vis = m.n;
+    for (const s of shade) this.put(s, time);
+    for (const m of this.meshes) {
+      if (m.n) markRange(m.instanceMatrix, m.n);
+      m.setCounts(m.vis, m.n);
     }
+  }
+  put(s, time) {
+    const T = this.teams[s.team], lv = s.lod;
+    const add = (m, bone) => { if (m.n < m.instanceMatrix.count) m.setMatrixAt(m.n++, bone.matrixWorld); };
+    this.pose(s, time);
+    add(T.torso[lv], this.torso);
+    if (s.maskT > 0.5) add(this.mask, this.torso);
+    add(T.arms[s.weapon.id][lv], this.arms);
+    add(T.thigh[lv], this.thL); add(T.shin[lv], this.shL);
+    add(T.thigh[lv], this.thR); add(T.shin[lv], this.shR);
   }
 }

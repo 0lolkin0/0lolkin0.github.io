@@ -81,40 +81,66 @@ export class Noise2D {
 // Сборщик: складывает много примитивов в одну BufferGeometry с цветами вершин
 const _m = new THREE.Matrix4();
 const _nm = new THREE.Matrix3();
-const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler();
 const _s = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _c = new THREE.Color();
 const PRIMS = {};
-function prim(key, make) {
-  if (!PRIMS[key]) {
-    const g = make();
-    PRIMS[key] = g.index ? g.toNonIndexed() : g;
+function prim(key, make) { return PRIMS[key] || (PRIMS[key] = make()); }
+// Заготовка примитива: одинаковые вершины (место и нормаль) слиты, треугольники — по индексам, вырожденные выброшены.
+// Видеокарта считает каждую вершину один раз, а не заново для каждого треугольника.
+// Развёртка нужна только листве (у её карточек userData.uv), остальное текстурируется по координатам
+const RAW = new WeakMap();
+function rawOf(geo) {
+  let r = RAW.get(geo);
+  if (r) return r;
+  const P = geo.attributes.position, N = geo.attributes.normal, T = geo.userData.uv ? geo.attributes.uv : null, src = geo.index;
+  const n = src ? src.count : P.count, seen = new Map(), pos = [], norm = [], uv = [], at = [], idx = [];
+  const q = (v) => Math.round(v * 1e5);
+  const vert = (i) => {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), place = q(x) + ',' + q(y) + ',' + q(z);
+    const key = place + '|' + Math.round(N.getX(i) * 500) + ',' + Math.round(N.getY(i) * 500) + ',' + Math.round(N.getZ(i) * 500) + (T ? '|' + q(T.getX(i)) + ',' + q(T.getY(i)) : '');
+    let k = seen.get(key);
+    if (k === undefined) {
+      k = at.length; seen.set(key, k); at.push(place);
+      pos.push(x, y, z); norm.push(N.getX(i), N.getY(i), N.getZ(i));
+      if (T) uv.push(T.getX(i), T.getY(i));
+    }
+    return k;
+  };
+  for (let k = 0; k < n; k += 3) {
+    const a = vert(src ? src.getX(k) : k), b = vert(src ? src.getX(k + 1) : k + 1), c = vert(src ? src.getX(k + 2) : k + 2);
+    if (at[a] !== at[b] && at[b] !== at[c] && at[a] !== at[c]) idx.push(a, b, c);
   }
-  return PRIMS[key];
+  r = { pos, norm, uv: T ? uv : null, idx };
+  RAW.set(geo, r);
+  return r;
 }
 export class GeoBuilder {
-  constructor() { this.pos = []; this.norm = []; this.col = []; this.uv = []; }
+  constructor() { this.pos = []; this.norm = []; this.col = []; this.uv = []; this.idx = []; }
   get vertexCount() { return this.pos.length / 3; }
   add(geo, matrix, color, jitter = 0) {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    const p = g.attributes.position, n = g.attributes.normal, t = g.attributes.uv;
-    _nm.getNormalMatrix(matrix);
+    const g = rawOf(geo), P = g.pos, Q = g.norm, e = matrix.elements, m = _nm.getNormalMatrix(matrix).elements;
     _c.set(color);
     if (jitter) {
       const k = 1 + (Math.random() * 2 - 1) * jitter;
       _c.r *= k; _c.g *= k; _c.b *= k;
     }
-    for (let i = 0; i < p.count; i++) {
-      _v.fromBufferAttribute(p, i).applyMatrix4(matrix);
-      this.pos.push(_v.x, _v.y, _v.z);
-      _v.fromBufferAttribute(n, i).applyMatrix3(_nm).normalize();
-      this.norm.push(_v.x, _v.y, _v.z);
-      this.col.push(_c.r, _c.g, _c.b);
-      if (t) this.uv.push(t.getX(i), t.getY(i)); else this.uv.push(0, 0);
+    const pos = this.pos, norm = this.norm, col = this.col, idx = this.idx, base = pos.length / 3, cr = _c.r, cg = _c.g, cb = _c.b;
+    for (let i = 0; i < P.length; i += 3) {
+      const x = P[i], y = P[i + 1], z = P[i + 2], a = Q[i], b = Q[i + 1], c = Q[i + 2];
+      pos.push(e[0] * x + e[4] * y + e[8] * z + e[12], e[1] * x + e[5] * y + e[9] * z + e[13], e[2] * x + e[6] * y + e[10] * z + e[14]);
+      const nx = m[0] * a + m[3] * b + m[6] * c, ny = m[1] * a + m[4] * b + m[7] * c, nz = m[2] * a + m[5] * b + m[8] * c;
+      const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      norm.push(nx / l, ny / l, nz / l);
+      col.push(cr, cg, cb);
     }
+    if (g.uv) {
+      while (this.uv.length < base * 2) this.uv.push(0);
+      for (let i = 0; i < g.uv.length; i++) this.uv.push(g.uv[i]);
+    }
+    for (let k = 0; k < g.idx.length; k++) idx.push(base + g.idx[k]);
     return this;
   }
   // Матрица из позиции, поворота (ry — рыскание, rx, rz) и масштаба
@@ -124,20 +150,34 @@ export class GeoBuilder {
     return _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz));
   }
   box(w, h, d, x, y, z, color, ry = 0, rx = 0, rz = 0, jitter = 0.06) {
+    if (GeoBuilder.low && Math.max(w, h, d) < 0.035) return this;
     const g = prim('box', () => new THREE.BoxGeometry(1, 1, 1));
     return this.add(g, GeoBuilder.mat(x, y, z, rx, ry, rz, w, h, d), color, jitter);
   }
   cyl(rTop, rBot, h, seg, x, y, z, color, rx = 0, ry = 0, rz = 0, jitter = 0.05) {
+    if (GeoBuilder.low) {
+      if (Math.max(rTop, rBot) < 0.013 && h < 0.06) return this;
+      seg = lowSeg(seg);
+    }
     const key = 'cyl' + seg + '_' + (rTop / rBot).toFixed(3);
     const g = prim(key, () => new THREE.CylinderGeometry(rTop / rBot, 1, 1, seg, 1));
     return this.add(g, GeoBuilder.mat(x, y, z, rx, ry, rz, rBot, h, rBot), color, jitter);
   }
   sphere(r, x, y, z, color, sx = 1, sy = 1, sz = 1, detail = 1, jitter = 0.05) {
-    const g = prim('ico' + detail, () => new THREE.IcosahedronGeometry(1, detail));
+    if (GeoBuilder.low) {
+      if (r * Math.max(sx, sy, sz) < 0.02) return this;
+      detail = Math.max(0, detail - 1);
+    }
+    const g = prim('ico' + detail, () => {
+      const q = new THREE.IcosahedronGeometry(1, detail);
+      q.setAttribute('normal', q.attributes.position.clone()); // у единичного шара нормаль равна точке — грани не видны
+      return q;
+    });
     return this.add(g, GeoBuilder.mat(x, y, z, 0, 0, 0, r * sx, r * sy, r * sz), color, jitter);
   }
   // Полусфера (купол) — для касок
   dome(r, x, y, z, color, sx = 1, sy = 1, sz = 1, seg = 8) {
+    if (GeoBuilder.low) seg = Math.max(6, lowSeg(seg));
     const g = prim('dome' + seg, () => new THREE.SphereGeometry(1, seg, Math.max(3, seg / 2 | 0), 0, TAU, 0, Math.PI / 2));
     return this.add(g, GeoBuilder.mat(x, y, z, 0, 0, 0, r * sx, r * sy, r * sz), color, 0.03);
   }
@@ -151,9 +191,18 @@ export class GeoBuilder {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.norm, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     if (this.uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setIndex(this.vertexCount > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     g.computeBoundingSphere();
     return g;
   }
+}
+// Упрощённые модели для дальних объектов: внутри lowDetail(...) у цилиндров, шаров и тел вращения меньше граней,
+// а мелочь вроде пуговиц и винтов пропускается
+GeoBuilder.low = false;
+export const lowSeg = (seg) => (GeoBuilder.low ? Math.max(5, Math.round(seg * 0.42)) : seg);
+export function lowDetail(fn) {
+  GeoBuilder.low = true;
+  try { return fn(); } finally { GeoBuilder.low = false; }
 }
 
 // Пересечения луча

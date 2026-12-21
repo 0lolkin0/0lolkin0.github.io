@@ -368,6 +368,16 @@ function foliageTexture(kind) {
 // Высота микрорельефа материалов, м
 const TP_BUMP = { stone: 0.05, brick: 0.05, wood: 0.03, roof: 0.045, cloth: 0.012, concrete: 0.035, metal: 0.012, bark: 0.055, fabric: 0.006, leaves: 0 };
 
+// Качание листвы: крона ходит целиком (сильнее к верхушке), листья мелко трепещут. fip — место дерева
+export const FOLIAGE_WIND = `
+  float fph = fip.x * 0.37 + fip.z * 0.29;
+  float fsw = sin(uTime * 1.1 + fph) * 0.6 + sin(uTime * 2.3 + fph * 1.7) * 0.3;
+  float ffl = sin(uTime * 4.6 + position.x * 3.1 + position.y * 2.3 + position.z * 3.7 + fph);
+  float fk = max(position.y, 0.0);
+  transformed.x += (fsw * 0.013 * fk + ffl * 0.02) * uWind;
+  transformed.z += (fsw * 0.009 * fk + ffl * 0.014) * uWind;
+  transformed.y += ffl * 0.008 * uWind;`;
+
 // ---------- Менеджер ----------
 export class Gfx {
   // tex — детализация текстур: 0 — низкая, 1 — высокая, 2 — ультра (вдвое больше)
@@ -397,7 +407,6 @@ export class Gfx {
     const m = new THREE.MeshLambertMaterial({ map: foliageTexture(kind), alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true });
     // Нормали листвы смотрят наружу от центра кроны — обе стороны карточки освещаются одинаково
     m.onBeforeCompile = (sh) => {
-      // Ветер: крона покачивается целиком (сильнее к верхушке), листья мелко трепещут
       sh.uniforms.uTime = this.time; sh.uniforms.uWind = this.wind;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uWind;')
@@ -407,16 +416,11 @@ export class Gfx {
           #else
             vec3 fip = vec3(0.0);
           #endif
-          float fph = fip.x * 0.37 + fip.z * 0.29;
-          float fsw = sin(uTime * 1.1 + fph) * 0.6 + sin(uTime * 2.3 + fph * 1.7) * 0.3;
-          float ffl = sin(uTime * 4.6 + position.x * 3.1 + position.y * 2.3 + position.z * 3.7 + fph);
-          float fk = max(position.y, 0.0);
-          transformed.x += (fsw * 0.013 * fk + ffl * 0.02) * uWind;
-          transformed.z += (fsw * 0.009 * fk + ffl * 0.014) * uWind;
-          transformed.y += ffl * 0.008 * uWind;`);
+          ${FOLIAGE_WIND}`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replaceAll('normal *= faceDirection;', ''));
     };
     m.customProgramCacheKey = () => 'foliage';
+    m.foliage = true;
     this.mats[key] = m;
     return m;
   }
@@ -586,7 +590,7 @@ export function makeSky(T, quality) {
     vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, fog: false,
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), mat);
-  m.renderOrder = -1;
+  m.renderOrder = 2; // после всей сцены: пиксели неба за землёй и домами не считаются
   m.frustumCulled = false;
   return m;
 }
