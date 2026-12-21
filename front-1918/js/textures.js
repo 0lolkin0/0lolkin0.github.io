@@ -679,7 +679,7 @@ export function grassAtlas(dry, S = 512) {
       const u = (i + r()) / 112, x0 = S * (0.05 + 0.9 * u), edge = 0.55 + 0.45 * Math.sin(u * Math.PI), h = S * (0.3 + 0.62 * Math.pow(r(), 1.3)) * edge;
       blade(x0, h, clamp((r() - 0.5) * S * 0.42, -x0 + S * 0.02, S * 0.98 - x0), (1.1 + r() * 1.2) * K, cols[Math.floor(r() * cols.length)]);
     }
-  }, dry ? 0.5 : 0.24);
+  }, dry ? 0.28 : 0.24);
   cell(1, 0, () => {
     // Высокие стебли с метёлками
     for (let i = 0; i < (dry ? 15 : 24); i++) {

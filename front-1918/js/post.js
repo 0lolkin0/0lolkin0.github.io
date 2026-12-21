@@ -365,6 +365,10 @@ export class Post {
       this.gtao.updateGtaoMaterial({ radius: 1.1, distanceExponent: 1.6, thickness: 1.5, scale: 1.15, samples: 16, distanceFallOff: 1 });
       this.gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
       this.gtao.blendIntensity = 0.95;
+      // Дальше сотни метров затенение не видно, а нехватка точности глубины даёт узор: там не считаем вовсе
+      const am = this.gtao.gtaoMaterial;
+      am.fragmentShader = am.fragmentShader.replace('vec3 viewNormal = getViewNormal(vUv);', 'if (viewPos.z < -125.0) { discard; return; }\n\t\t\tvec3 viewNormal = getViewNormal(vUv);')
+        .replace('gl_FragColor = FRAGMENT_OUTPUT;', 'ao = mix(ao, 1.0, smoothstep(75.0, 125.0, -viewPos.z));\n\t\t\tgl_FragColor = FRAGMENT_OUTPUT;');
       add(this.gtao);
     }
     const addDepth = (def) => { const p = shaderPass(def); p.uniforms.tDepth.value = this.gDepth; this.depthPasses.push(p); return add(p); };

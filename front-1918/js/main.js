@@ -1542,10 +1542,11 @@ class Game {
       }
     }
     // Далёкая артиллерия для атмосферы
+    if (this.farT > 0 && (this.farT -= dt) <= 0) this.audio.distantArtillery();
     this.artyT -= dt;
     if (this.artyT <= 0) {
       this.artyT = rand(2.5, 7);
-      if (Math.random() < 0.55) this.audio.distantArtillery();
+      if (Math.random() < 0.55) { this.world.horizon.salvo(); this.farT = rand(1.1, 2.1); } // сперва зарница, гул доходит позже
       else {
         for (let k = 0; k < 6; k++) {
           const x = rand(-PLAY + 10, PLAY - 10), z = rand(-80, 80);
@@ -1768,7 +1769,10 @@ class Game {
     if (fp) this.viewmodel.light(this.camera, this.sunDir, this.world, 1 / 60, this.sun.intensity / (this.world.theme.sunIntensity || 1));
     this.world.cull(this.view, TREE_NEAR[this.g().detail]);
     this.gfx.tick(performance.now() / 1000, this.wx ? smoothstep(0.15, 1, this.wx.k) : 0);
-    this.sky.material.uniforms.uTime.value = performance.now() / 1000;
+    const now = performance.now() / 1000;
+    this.sky.material.uniforms.uTime.value = now;
+    this.world.horizon.update(now, Math.min(0.1, now - (this.skyT || now)));
+    this.skyT = now;
     if (this.grass) this.grass.update(this.camera.position);
     // Тени обновляем не каждый кадр (на средних и высоких настройках)
     this.frameN = (this.frameN || 0) + 1;

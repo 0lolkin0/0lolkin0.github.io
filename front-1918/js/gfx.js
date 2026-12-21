@@ -4,6 +4,13 @@ import * as THREE from './three.module.min.js';
 import { rng, clamp } from './util.js';
 import { dataTex, terrainLayer, slopePair, gritData, noiseData, detailData, foliageTexture, grassAtlas, bannerTex } from './textures.js';
 
+// Туман карты: вдали предметы бледнеют, но не исчезают разом — за полем боя видны слои холмов.
+// До fogFar набирается три четверти тумана, остальное — на двойном расстоянии
+THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
+  float fogFactor = 0.76 * smoothstep(fogNear, fogFar, vFogDepth) + 0.19 * smoothstep(fogFar * 0.9, fogFar * 2.4, vFogDepth);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogFactor);
+#endif`;
+
 // Пресеты качества: предел плотности пикселей (pr — во сколько раз больше CSS-пикселя), тени (размер карты, радиус,
 // как часто обновлять), трава, пост-обработка и сглаживание (msaa). На ПК картинка всегда в родном разрешении экрана.
 export const QUALITY = [
@@ -289,6 +296,21 @@ export class Gfx {
 
   // Рельеф: четыре слоя по весам вершин, на стыках верх берёт тот, что в этом месте выше (трава торчит из грязи, галька
   // из песка). Крутые стенки воронок и окопов текстурируются сбоку. Цвет вершин — общий оттенок и затенение
+  // Вода в воронках: тёмная, с рябью; небо отражает карта окружения
+  water(color) {
+    const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.34), roughness: 0.08, metalness: 0 });
+    m.envMapIntensity = 1.15;
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uNoise = { value: this.noise }; sh.uniforms.uTime = this.time; sh.uniforms.uWind = this.wind;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW = position.xz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uNoise; uniform float uTime; uniform float uWind; varying vec2 vW;')
+        .replace('#include <normal_fragment_maps>', `
+          vec2 rp = texture2D(uNoise, vW * 0.31 + vec2(uTime * 0.021, uTime * 0.013)).rg + texture2D(uNoise, vW * 0.83 - vec2(uTime * 0.034, uTime * -0.027)).gb - 1.0;
+          normal = normalize(normal + mat3(viewMatrix) * vec3(rp.x, 0.0, rp.y) * 0.16 * (0.5 + 0.5 * uWind));`);
+    };
+    m.customProgramCacheKey = () => 'water';
+    return m;
+  }
   terrain(layers, opts = {}) {
     const G = this.ground(layers);
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
@@ -338,18 +360,37 @@ export class Gfx {
             if (bw.x > 0.01) c0.rgb = mix(c0.rgb, textureGrad(tL0, gB, gBx, gBy).rgb, gFar);
             if (bw.y > 0.01) c1.rgb = mix(c1.rgb, textureGrad(tL1, gB, gBx, gBy).rgb, gFar);
           #endif
+          // Совсем далеко рисунок не различить — остаётся средний цвет слоя, без сетки повторов
+          float gAvg = 0.9 * smoothstep(80.0, 280.0, gDist);
+          if (gAvg > 0.01) {
+            if (bw.x > 0.01) c0.rgb = mix(c0.rgb, textureLod(tL0, gp.xz, 8.0).rgb, gAvg);
+            if (bw.y > 0.01) c1.rgb = mix(c1.rgb, textureLod(tL1, gp.xz, 8.0).rgb, gAvg);
+            if (bw.z > 0.01) c2.rgb = mix(c2.rgb, textureLod(tL2, gp.xz, 8.0).rgb, gAvg);
+            if (bw.w > 0.01) c3.rgb = mix(c3.rgb, textureLod(tL3, gp.xz, 8.0).rgb, gAvg);
+            gG *= 1.0 - gAvg; gH = mix(gH, 0.5, gAvg);
+          }
           vec3 tcol = c0.rgb * bw.x + c1.rgb * bw.y + c2.rgb * bw.z + c3.rgb * bw.w;
           #if TERRAIN_HQ == 1
-            float gSteep = 1.0 - smoothstep(0.62, 0.8, normalize(vGN).y);
+            float gSteep = (1.0 - smoothstep(0.62, 0.8, normalize(vGN).y)) * (1.0 - gAvg);
             if (gSteep > 0.01) {
               vec2 k = pow(abs(vGN.xz), vec2(3.0)); k /= (k.x + k.y + 1e-4);
-              vec4 a = textureGrad(tL1, gp.zy, gX.zy, gY.zy), b = textureGrad(tL1, gp.xy, gX.xy, gY.xy);
-              vec2 na = textureGrad(tN01, gp.zy, gX.zy, gY.zy).zw * 2.0 - 1.0, nb = textureGrad(tN01, gp.xy, gX.xy, gY.xy).zw * 2.0 - 1.0;
+              // Откосы окопов — из земли, природные склоны — из камня
+              float gR = smoothstep(0.1, 0.4, sw.w);
+              vec4 a = vec4(0.0), b = vec4(0.0); vec2 na = vec2(0.0), nb = vec2(0.0);
+              if (gR < 0.99) {
+                a = textureGrad(tL1, gp.zy, gX.zy, gY.zy); b = textureGrad(tL1, gp.xy, gX.xy, gY.xy);
+                na = textureGrad(tN01, gp.zy, gX.zy, gY.zy).zw; nb = textureGrad(tN01, gp.xy, gX.xy, gY.xy).zw;
+              }
+              if (gR > 0.01) {
+                a = mix(a, textureGrad(tL3, gp.zy, gX.zy, gY.zy), gR); b = mix(b, textureGrad(tL3, gp.xy, gX.xy, gY.xy), gR);
+                na = mix(na, textureGrad(tN23, gp.zy, gX.zy, gY.zy).zw, gR); nb = mix(nb, textureGrad(tN23, gp.xy, gX.xy, gY.xy).zw, gR);
+              }
+              na = na * 2.0 - 1.0; nb = nb * 2.0 - 1.0;
               tcol = mix(tcol, a.rgb * k.x + b.rgb * k.y, gSteep); gH = mix(gH, a.a * k.x + b.a * k.y, gSteep);
               gG = mix(gG, vec3(0.0, na.y, na.x) * k.x + vec3(nb.x, nb.y, 0.0) * k.y, gSteep);
-              if (gFar > 0.15) {
+              if (gFar > 0.15 && gR < 0.5) {
                 vec3 af = textureGrad(tL1, gp.zy * 0.2238 + 0.31, gX.zy * 0.2238, gY.zy * 0.2238).rgb, bf = textureGrad(tL1, gp.xy * 0.2238 + 0.17, gX.xy * 0.2238, gY.xy * 0.2238).rgb;
-                tcol = mix(tcol, af * k.x + bf * k.y, gSteep * min(1.0, gFar * 1.5));
+                tcol = mix(tcol, af * k.x + bf * k.y, gSteep * (1.0 - gR) * min(1.0, gFar * 1.5));
               }
             }
             // Под ногами — песчинки и крошка

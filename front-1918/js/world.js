@@ -4,6 +4,7 @@ import { GeoBuilder, Noise2D, rng, clamp, smoothstep, lerp, segDist, TAU } from 
 import { THEMES } from './maps.js';
 import { limb, lathe } from './models.js';
 import { LodField, splitGeometry, partGeometry } from './lod.js';
+import { rimHeight, Horizon } from './horizon.js';
 import { CLAY, EXTRA, EXTRA_FP, EXTRA_TREES, railLine, buildRails } from './desert.js';
 
 const _dry = new THREE.Color(0x9a9263), _fq = new THREE.Quaternion(), _fa = new THREE.Vector3(), _fm = new THREE.Matrix4(), _fp = new THREE.Vector3();
@@ -144,7 +145,7 @@ export class World {
       h += s * d.dunes * smoothstep(0.05, 0.6, n.get(x * 0.011 - 31, z * 0.011 + 17) * 0.5 + 0.35 + smoothstep(70, 130, Math.abs(x)) * 0.5);
     }
     const e = Math.max(Math.abs(x), Math.abs(z)) - (PLAY - 3);
-    if (e > 0) h += e * e * 0.07;
+    if (e > 0) h += rimHeight(n, d.theme, x, z, e);
     return h;
   }
   footprintOf(st) {
@@ -1423,10 +1424,13 @@ export class World {
     const leafMat = this.gfx ? this.gfx.foliage('leaves') : this.mat('leaves');
     const leafCols = T.leaves.map((h) => new THREE.Color(h)), white = new THREE.Color(0xffffff);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
-    for (const [type, list] of Object.entries(types)) {
+    // Опушка на гряде за границей: без столкновений и не на миникарте
+    const belt = this.rimTrees(types);
+    for (const [type, own] of Object.entries(types)) {
       const near = this.treeModel(type, false), far = this.treeModel(type, true);
-      const [hgt, rad] = TREE_SIZE[type] || [10, 4], lt = LEAF_TINT[type];
+      const [hgt, rad] = TREE_SIZE[type] || [10, 4], lt = LEAF_TINT[type], list = own.concat(belt[type] || []);
       list.forEach((t, i) => {
+        const r = i < own.length ? this.rand : belt.r;
         e.set(r.range(-0.05, 0.05), r() * TAU, r.range(-0.05, 0.05));
         q.setFromEuler(e);
         m4.compose(p.set(t.x, t.y, t.z), q, sc.set(t.s, t.s * r.range(0.9, 1.15), t.s));
@@ -1444,6 +1448,22 @@ export class World {
       if (near.crown.vertexCount) parts.push({ near: near.crown.build(), far: far.crown.build(), mat: near.leaf !== 'leaves' && this.gfx ? this.gfx.foliage(near.leaf) : leafMat, tint: true });
       this.treeFields.push(new LodField(this.group, list, parts, 'tree:' + type));
     }
+  }
+  rimTrees(types) {
+    const r = rng(this.noise.seed + 3), out = Object.defineProperty({}, 'r', { value: r }), n = this.noise, theme = this.def.theme, k = this.quality > 0 ? 1 : 0.5;
+    const mix = { autumn: [['poplar', 3], ['birch', 3], ['oak', 4], ['bush', 7]], forest: [['pine', 4], ['spruce', 4], ['birch', 4], ['oak', 3], ['bush', 6]], winter: [['spruce', 6], ['pine', 4]], desert: [['palm', 2], ['bush', 6], ['cactus', 2]] }[theme] || [];
+    const bag = mix.filter(([t]) => types[t]).flatMap(([t, w]) => Array(w).fill(t)), want = ({ desert: 170, forest: 760, winter: 620 }[theme] || 560) * k;
+    for (let i = 0, tries = 0; bag.length && i < want && tries < want * 14; tries++) {
+      const x = r.range(-268, 268), z = r.range(-268, 268), e = Math.max(Math.abs(x), Math.abs(z)) - PLAY;
+      if (e < 2.5 || r() < e / 190 || (n.fbm(x * 0.03 + 12, z * 0.03 - 40, 2) < (theme === 'forest' ? -0.35 : -0.05) && r() > 0.12)) continue;
+      const type = bag[Math.floor(r() * bag.length)];
+      const y = this.baseHeight(x, z) - 0.25;
+      if (type === 'bush' && e > 45) continue;
+      if (type !== 'bush' && Math.hypot(this.baseHeight(x + 1, z) - this.baseHeight(x - 1, z), this.baseHeight(x, z + 1) - this.baseHeight(x, z - 1)) > 1.7) continue;
+      (out[type] ||= []).push({ x, z, y, s: r.range(0.8, 1.35), type, fallen: false });
+      i++;
+    }
+    return out;
   }
   // Модель дерева: ствол с ветками и крона из карточек листвы. low — дальний вид: без тонких веток,
   // карточек втрое меньше, зато каждая крупнее
@@ -1730,7 +1750,7 @@ export class World {
     return o ? 1 - smoothstep(o.r * 0.45, o.r, Math.hypot(x - o.x, z - o.z)) : 0;
   }
   tintAt(x, z) {
-    if (this.def.theme === 'winter') return [0.6, 0.55, 0.43];
+    if (this.def.theme === 'winter') return [1.0, 0.92, 0.76];
     if (this.desert) { const g = this.greenAt(x, z); return [lerp(0.86, 0.42, g), lerp(0.7, 0.55, g), lerp(0.42, 0.2, g)]; }
     const n = this.noise.get(x * 0.05 + 9, z * 0.05) * 0.5 + 0.5, m = this.noise.get(x * 0.2, z * 0.2 + 4) * 0.5 + 0.5;
     if (this.def.theme === 'forest') return [lerp(0.17, 0.3, n) + m * 0.05, lerp(0.26, 0.36, n), lerp(0.075, 0.12, n)];
@@ -1787,7 +1807,8 @@ export class World {
       let w2 = rd < 2.8 ? 1 - smoothstep(1.2, 2.8, rd) : 0;
       // В песке копают до плотной земли с галькой; такая же земля пятнами проступает из-под песка
       if (desert) w2 = Math.max(w2 * 0.9, clamp((dep - 0.15) / 0.8, 0, 0.85), smoothstep(0.62, 0.8, n2) * 0.6);
-      const w3 = sl > 0.55 ? clamp((sl - 0.55) * 1.3, 0, 0.8) : 0;
+      // Камень — на природных склонах; стенки окопов и воронок земляные
+      const w3 = sl > 0.5 && dep < 0.3 ? clamp((sl - 0.5) * 1.6, 0, 0.9) : 0;
       const keep = (1 - w2) * (1 - w3);
       SPL[k * 4] = (1 - w1) * keep; SPL[k * 4 + 1] = w1 * keep; SPL[k * 4 + 2] = w2 * (1 - w3); SPL[k * 4 + 3] = w3;
       const ao = 1 - clamp(dep / 2.2, 0, 1) * 0.45;
@@ -1837,27 +1858,31 @@ export class World {
       this.group.add(m);
     }
 
-    // Дальняя земля за краем карты
-    const outer = new THREE.Shape([new THREE.Vector2(-700, -700), new THREE.Vector2(700, -700), new THREE.Vector2(700, 700), new THREE.Vector2(-700, 700)]);
-    outer.holes.push(new THREE.Path([new THREE.Vector2(-HALF + 1, -HALF + 1), new THREE.Vector2(-HALF + 1, HALF - 1), new THREE.Vector2(HALF - 1, HALF - 1), new THREE.Vector2(HALF - 1, -HALF + 1)]));
-    const far = new THREE.Mesh(new THREE.ShapeGeometry(outer).rotateX(-Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: winter ? 0xd8dfe6 : desert ? 0xc4a06c : 0x4f5636, roughness: 1 }));
-    far.position.y = 4;
-    this.group.add(far);
+    // Холмы, леса и дымы за краем карты
+    this.horizon = new Horizon(this, this.gfx, tmat);
+    this.group.add(this.horizon.group);
 
     // Лужи в воронках
     if (this.def.puddles) {
       const pb = new GeoBuilder();
-      const disc = new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2);
       for (const cr of this.craters) {
         if (cr.d < 1.2 || this.rand() > this.def.puddles) continue;
-        const hy = this.height(cr.x, cr.z);
-        pb.add(disc, GeoBuilder.mat(cr.x, hy + Math.min(0.45, cr.d * 0.3), cr.z, 0, 0, 0, cr.r * 0.5, 1, cr.r * 0.5), T.water, 0.05);
-        this.puddles.push({ x: cr.x, z: cr.z, r: cr.r * 0.5 });
+        const y = this.height(cr.x, cr.z) + Math.min(0.45, cr.d * 0.3), S = 22, P = [cr.x, y, cr.z], I = [];
+        let mean = 0;
+        // Берег — там, где дно поднимается над водой: идём от середины в каждую сторону
+        for (let i = 0; i < S; i++) {
+          const a = (i / S) * TAU, ca = Math.cos(a), sa = Math.sin(a);
+          let q = 0.3;
+          while (q < cr.r * 0.85 && this.height(cr.x + ca * q, cr.z + sa * q) < y + 0.03) q += 0.12;
+          mean += q / S; P.push(cr.x + ca * q, y, cr.z + sa * q); I.push(0, 1 + (i + 1) % S, 1 + i);
+        }
+        const disc = new THREE.BufferGeometry();
+        disc.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); disc.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); disc.setIndex(I);
+        pb.add(disc, GeoBuilder.mat(0, 0, 0), T.water, 0.05);
+        this.puddles.push({ x: cr.x, z: cr.z, r: mean });
       }
       if (pb.vertexCount) {
-        const wm = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.1 });
-        wm.envMapIntensity = 1.4;
+        const wm = this.gfx ? this.gfx.water(T.water) : new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.05, metalness: 0.1 });
         const pm = new THREE.Mesh(pb.build(), wm);
         pm.receiveShadow = true;
         this.group.add(pm);
