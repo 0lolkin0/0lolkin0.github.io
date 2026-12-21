@@ -26,7 +26,7 @@ const DRESS = {
 };
 const BASE_DRESS = TEAMS.map((t) => ({ ...t }));
 export function dressTeams(theme) {
-  TEAMS.forEach((t, i) => { for (const k of ['uniform', 'uniformDark', 'puttee', 'helmetColor', 'tank', 'tankDark']) t[k] = ((DRESS[theme] || [])[i] || BASE_DRESS[i])[k]; pbr(t.helmetColor, 0.25, 0.55, 1); });
+  TEAMS.forEach((t, i) => { for (const k of ['uniform', 'uniformDark', 'puttee', 'helmetColor', 'tank', 'tankDark']) t[k] = ((DRESS[theme] || [])[i] || BASE_DRESS[i])[k]; t.cold = theme === 'winter'; t.hot = theme === 'desert'; pbr(t.helmetColor, 0.12, 0.6, 4); });
 }
 
 // Разброс — в градусах (половина угла конуса). Урон: [вблизи, вдали], спад между fall[0] и fall[1] метров

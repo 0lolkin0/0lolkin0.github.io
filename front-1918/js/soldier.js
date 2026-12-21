@@ -1,11 +1,10 @@
 // Солдат (общий для игрока и ботов): движение, стойки (стоя/присев/лёжа), основное и личное оружие, урон.
-// Плюс отрисовка всех солдат инстансами
+// Внешний вид — в figure.js, позы и отрисовка — в troops.js
 import * as THREE from './three.module.min.js';
-import { clamp, lerp, DEG, TAU, dirFromYawPitch, angleDiff, lowDetail } from './util.js';
+import { clamp, lerp, DEG, TAU, dirFromYawPitch } from './util.js';
 import { TEAMS, WEAPONS, CLASS_BY_ID, SIGHTS, ELITES, sightZoom } from './config.js';
 import { PLAY } from './world.js';
-import { torsoGeo, thighGeo, shinGeo, armsGeo, maskGeo, WEAPON_IDS } from './models.js';
-import { dualCount, markRange } from './lod.js';
+import { GUN } from './models.js';
 
 const GRAV = 15;
 const _push = {};
@@ -423,171 +422,11 @@ export class Soldier {
     return s * DEG;
   }
   aimDir(out) { return dirFromYawPitch(this.yaw, this.pitch, out); }
-  // Точка дула в мире (приблизительно, для трассеров ботов)
+  // Точка дула в мире для трассеров и вспышек: если бойца только что рисовали — там, где нарисован ствол, иначе по прицельной линии
   muzzle(out) {
-    const f = dirFromYawPitch(this.yaw, this.pitch, _tmp);
-    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
-    out.set(this.pos.x + f.x * 0.9 + rx * 0.12, this.eyeY - (this.proneT > 0.5 ? 0.1 : 0.2) + f.y * 0.9, this.pos.z + f.z * 0.9 + rz * 0.12);
-    return out;
-  }
-}
-
-// ---------- Отрисовка ----------
-export class SoldierRenderer {
-  constructor(scene, perTeam, gfx) {
-    const mat = gfx ? gfx.triplanar('fabric', { local: true, scale: 5, roughness: 0.88, strength: 0.7, env: 0.5 }) : new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.meshes = [];
-    const mk = (geo, n, name) => {
-      const m = dualCount(new THREE.InstancedMesh(geo, mat, n));
-      m.castShadow = true;
-      m.receiveShadow = true;
-      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.name = 'soldier:' + name;
-      m.n = 0; m.vis = 0;
-      m.setCounts(0, 0);
-      scene.add(m);
-      this.meshes.push(m);
-      return m;
-    };
-    // У каждой части тела две модели: подробная вблизи и упрощённая вдали
-    const two = (make, n, name) => [mk(make(), n, name), mk(lowDetail(make), n, name + ':far')];
-    this.teams = [0, 1].map((t) => {
-      const arms = {};
-      for (const w of [...WEAPON_IDS, 'sabre']) arms[w] = two(() => armsGeo(t, w), w === 'sabre' ? 8 : perTeam, 'arms');
-      const elite = {};
-      for (const id in ELITES) elite[id] = two(() => torsoGeo(t, id), 6, 'elite');
-      return { elite, thigh: two(() => thighGeo(t), perTeam * 2, 'thigh'), shin: two(() => shinGeo(t), perTeam * 2, 'shin'), torso: two(() => torsoGeo(t), perTeam, 'torso'), arms };
-    });
-    // Противогазы — одна сетка на обе стороны, ставится на голову поверх лица
-    this.mask = mk(maskGeo(), perTeam * 2, 'mask');
-    // Шаблонный скелет
-    const O = () => new THREE.Object3D();
-    this.root = O(); this.hip = O(); this.torso = O(); this.arms = O();
-    this.thL = O(); this.thR = O(); this.shL = O(); this.shR = O();
-    this.root.rotation.order = 'YXZ';
-    this.root.add(this.hip);
-    this.hip.add(this.thL, this.thR, this.torso);
-    this.thL.position.x = -0.11; this.thR.position.x = 0.11;
-    this.thL.add(this.shL); this.thR.add(this.shR);
-    this.shL.position.y = -0.45; this.shR.position.y = -0.45;
-    this.torso.add(this.arms);
-    this.arms.position.y = 0.52;
-  }
-  // Всадник: таз в седле, колени в стороны; ноги смотрят туда же, куда конь, а корпус поворачивается за прицелом
-  poseRider(s, time) {
-    const r = this.root, h = s.mount;
-    r.position.copy(s.pos);
-    r.scale.setScalar(s.elite && s.elite.scale || 1);
-    r.rotation.set(h.pitch, h.yaw, h.roll);
-    this.hip.position.y = 0.92;
-    const run = Math.min(1, Math.abs(h.speed) / 11), bob = Math.sin(h.phase * 2) * 0.05 * run;
-    this.thL.rotation.set(1.05 + bob, 0, -0.5); this.thR.rotation.set(1.05 + bob, 0, 0.5);
-    this.shL.rotation.set(-1.15, 0, 0.3); this.shR.rotation.set(-1.15, 0, -0.3);
-    // Конь клюёт носом или встаёт на дыбы — корпус остаётся почти прямым
-    const lean = -0.06 - run * 0.16 - h.pitch * 0.75;
-    this.torso.rotation.set(lean + bob, clamp(angleDiff(h.yaw, s.yaw), -2.3, 2.3), -h.roll * 0.5, 'YXZ');
-    let ap = s.pitch - lean - h.pitch;
-    if (s.reloadT > 0) ap = -0.55;
-    if (s.switchT > 0) ap = -0.9;
-    if (s.throwT > 0.3) ap = 0.9;
-    this.arms.rotation.set(ap, 0, s.reloadT > 0 ? 0.4 : 0);
-    if (s.sabreT > 0) { const k = clamp(1 - s.meleeT / 0.45, 0, 1); this.arms.rotation.set(lerp(1.15, -0.7, k), lerp(-0.6, 0.6, k), 0); }
-    this.arms.position.z = 0;
-    r.updateMatrixWorld(true);
-  }
-  pose(s, time) {
-    if (s.mount && s.state === 'alive') { this.poseRider(s, time); return; }
-    const r = this.root;
-    r.position.copy(s.pos);
-    r.scale.setScalar(s.elite && s.elite.scale || 1);
-    r.rotation.set(0, s.yaw, 0);
-    this.torso.rotation.order = 'XYZ';
-    this.thL.rotation.z = this.thR.rotation.z = this.shL.rotation.z = this.shR.rotation.z = 0;
-    const c = s.crouchT;
-    const sp = Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 4.5);
-    const ph = s.walkPhase;
-    const amp = (s.onGround ? sp : 0.2) * (s.sprinting ? 0.85 : 0.6) * (1 - c * 0.7);
-    const sw = Math.sin(ph) * amp;
-    this.hip.position.y = lerp(0.92, 0.56, c) + Math.abs(Math.cos(ph)) * amp * 0.06;
-    this.thL.rotation.set(lerp(sw, 1.4, c), 0, 0);
-    this.thR.rotation.set(lerp(-sw, -0.1, c), 0, 0);
-    this.shL.rotation.x = lerp(-Math.max(0, -Math.sin(ph)) * amp * 1.4, -1.4, c);
-    this.shR.rotation.x = lerp(-Math.max(0, Math.sin(ph)) * amp * 1.4, -1.45, c);
-    let lean = s.sprinting ? -0.22 : -0.05 * sp;
-    lean = lerp(lean, -0.12, c);
-    this.torso.rotation.set(lean, 0, 0);
-    let ap = s.pitch - lean;
-    if (s.sprinting) ap = -0.75;
-    if (s.reloadT > 0) ap = -0.55;
-    if (s.switchT > 0) ap = -0.9;
-    if (s.throwT > 0.3) ap = 0.9;
-    if (s.meleeT > 0) ap = -0.1;
-    if (s.chargeT > 0) ap = -0.15;
-    this.arms.rotation.set(ap, s.sprinting ? 0.5 : 0, s.reloadT > 0 ? 0.4 : 0);
-    this.arms.position.z = s.meleeT > 0 ? -0.25 : 0;
-    // Лёжа на животе: тело вытянуто назад от точки взгляда
-    const pr = s.state === 'alive' ? s.proneT : 0;
-    if (pr > 0) {
-      const e = pr * pr * (3 - 2 * pr);
-      const bx = Math.sin(s.yaw), bz = Math.cos(s.yaw);
-      r.position.x += bx * 1.62 * e; r.position.z += bz * 1.62 * e;
-      r.position.y += 0.15 * e;
-      r.rotation.x = -Math.PI / 2 * e;
-      this.hip.position.y = lerp(this.hip.position.y, 0.92, e);
-      const crawl = Math.sin(ph) * sp * 0.25;
-      this.thL.rotation.set(lerp(this.thL.rotation.x, crawl, e), 0, lerp(0, -0.12, e));
-      this.thR.rotation.set(lerp(this.thR.rotation.x, -crawl, e), 0, lerp(0, 0.12, e));
-      this.shL.rotation.x = lerp(this.shL.rotation.x, -0.1, e);
-      this.shR.rotation.x = lerp(this.shR.rotation.x, -0.1, e);
-      this.torso.rotation.x = lerp(lean, 0, e);
-      this.arms.rotation.set(lerp(ap, Math.PI / 2 + s.pitch * 0.7 - 0.1, e), 0, 0);
-    }
-    if (s.state !== 'alive') {
-      const t = s.lieT, e = t * t * (3 - 2 * t);
-      // Падает туда, куда толкнул удар (пуля, взрыв), с небольшим разворотом на бок
-      if (s.fallYaw !== undefined) { r.rotation.y = s.yaw + angleDiff(s.yaw, s.fallYaw) * e; r.rotation.z = (s.fallRoll || 0) * e; }
-      r.rotation.x = e * 1.5;
-      r.position.y += e * 0.12;
-      this.hip.position.y = lerp(this.hip.position.y, 0.92, e);
-      this.thL.rotation.x = lerp(this.thL.rotation.x, 0.15, e);
-      this.thR.rotation.x = lerp(this.thR.rotation.x, -0.1, e);
-      this.shL.rotation.x = lerp(this.shL.rotation.x, -0.2, e);
-      this.shR.rotation.x = lerp(this.shR.rotation.x, 0, e);
-      this.torso.rotation.x = 0;
-      this.arms.rotation.set(lerp(ap, s.state === 'downed' ? 1.1 + Math.sin(time * 3 + s.id) * 0.1 : 1.6, e), 0, 0);
-    }
-    r.updateMatrixWorld(true);
-  }
-  // view — что видит камера (lod.js), nearR — до какого расстояния рисуется подробная модель
-  update(soldiers, time, hide, view, nearR = 30) {
-    const seen = this._seen || (this._seen = []), shade = this._shade || (this._shade = []);
-    seen.length = shade.length = 0;
-    for (const s of soldiers) {
-      if (s === hide || s.inside) continue;
-      if (s.state === 'dead' && s.lieT >= 1 && s.game.time - s.deadAt > 9) continue;
-      const p = s.pos, y = p.y + 0.9;
-      const vis = view.sees(p.x, y, p.z, 1.6);
-      if (!vis && !view.shades(p.x, y, p.z, 1.4, 1.8)) continue;
-      s.lod = view.dist2(p.x, p.z) < nearR * nearR * (s.lod === 0 ? 1.15 : 1) ? 0 : 1;
-      (vis ? seen : shade).push(s);
-    }
-    for (const m of this.meshes) m.n = 0;
-    for (const s of seen) this.put(s, time);
-    for (const m of this.meshes) m.vis = m.n;
-    for (const s of shade) this.put(s, time);
-    for (const m of this.meshes) {
-      if (m.n) markRange(m.instanceMatrix, m.n);
-      m.setCounts(m.vis, m.n);
-    }
-  }
-  put(s, time) {
-    const T = this.teams[s.team], lv = s.lod;
-    const add = (m, bone) => { if (m.n < m.instanceMatrix.count) m.setMatrixAt(m.n++, bone.matrixWorld); };
-    this.pose(s, time);
-    add((s.elite ? T.elite[s.elite.id] : T.torso)[lv], this.torso);
-    if (s.maskT > 0.5 && !(s.elite && s.elite.gas)) add(this.mask, this.torso);
-    add(T.arms[s.sabreT > 0 ? 'sabre' : s.weapon.id][lv], this.arms);
-    add(T.thigh[lv], this.thL); add(T.shin[lv], this.shL);
-    add(T.thigh[lv], this.thR); add(T.shin[lv], this.shR);
+    const g = GUN[this.weapon.id], r = this.rig;
+    if (r && r.hold && this.state === 'alive' && Math.abs(this.game.time - r.t) < 0.12) return out.set(g.muzzle[0], g.muzzle[1], g.muzzle[2]).applyQuaternion(r.gq).add(r.gp);
+    const f = dirFromYawPitch(this.yaw, this.pitch, _tmp), L = 0.34 - g.muzzle[2];
+    return out.set(this.pos.x + f.x * L + Math.cos(this.yaw) * 0.1, this.eyeY - 0.07 + f.y * L, this.pos.z + f.z * L - Math.sin(this.yaw) * 0.1);
   }
 }

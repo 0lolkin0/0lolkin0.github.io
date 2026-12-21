@@ -687,7 +687,7 @@ export function grassAtlas(dry, S = 512) {
       blade(x0, h, tx - x0, (0.8 + r() * 0.7) * K, cols[Math.floor(r() * cols.length)]);
       if (r() < 0.75) for (let k = 0; k < 15; k++) {
         const t = k / 15, u = 1 - t * 0.24, px = x0 + (tx - x0) * (0.32 * u * (1 - u) + u * u);
-        c.fillStyle = dry ? (k % 3 ? '#cdbb8c' : '#b39f70') : (k % 3 ? '#e2d6a4' : '#c9bc84');
+        c.fillStyle = dry ? (k % 3 ? '#c4bfae' : '#a8a18e') : (k % 3 ? '#c6c9ba' : '#a9ad9a');
         c.beginPath(); c.ellipse(px + (k % 2 ? 2.2 : -2.2) * K, S - h * (2 * u - u * u) + (k % 2) * K, 1.5 * K, 3.6 * K, k % 2 ? 0.5 : -0.5, 0, Math.PI * 2); c.fill();
       }
     }

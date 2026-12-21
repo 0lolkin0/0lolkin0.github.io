@@ -2,13 +2,26 @@
 // проходит точно через центр экрана; с оптикой модель прячется и рисуется прицельная сетка
 import * as THREE from './three.module.min.js';
 import { GeoBuilder, clamp, lerp } from './util.js';
-import { GUN, viewArmsGeo } from './models.js';
+import { GUN, BOLT_Y } from './models.js';
+import { viewWeaponGeo, viewArmGeo, viewBoltGeo, viewMagGeo } from './figure.js';
 
 // Как далеко целик от глаза при прицеливании
 const REAR_DIST = { smg: 0.17, semi: 0.15, bolt: 0.17, lmg: 0.09, revolver: 0.42, pistol: 0.42, shotgun: 0.16, auto: 0.15, hmg: 0.1, carbine: 0.17, atr: 0.2, flame: 0.28, belt: 0.1, gl: 0.2 };
 const SABRE = { muzzle: [0, 0, -0.9], H: 0, rearZ: 0 };
 // К этому оружию штык не примкнуть
 const NO_BAYONET = new Set(['lmg', 'hmg', 'atr', 'flame', 'belt', 'gl', 'sabre']);
+
+const BOLTED = new Set(['bolt', 'carbine', 'atr']);
+// Где левая рука берётся за магазин (в осях оружия)
+const MAG_AT = { smg: [-0.15, -0.012, -0.2], semi: [0, -0.115, -0.13], auto: [0, -0.165, -0.19], lmg: [-0.115, 0.045, -0.12], hmg: [0.03, -0.1, -0.11], belt: [-0.12, -0.19, -0.1], bolt: [-0.01, 0.075, -0.085], carbine: [-0.01, 0.075, -0.085], atr: [-0.01, 0.06, -0.08],
+  shotgun: [0, -0.07, -0.12], gl: [-0.05, -0.05, -0.2], pistol: [0, -0.13, 0.03], revolver: [-0.03, -0.03, -0.055], flame: [0, -0.02, -0.06] };
+// Как наклоняется оружие при перезарядке: сдвиг вправо и вверх, тангаж, рыскание, крен. Магазин снизу — разворачиваем его к глазам
+const BOTTOM = [-0.07, 0.085, 0.3, 0.32, -0.62];
+const TILT = { semi: BOTTOM, auto: BOTTOM, shotgun: BOTTOM, gl: [-0.06, 0.07, 0.3, 0.3, -0.5], smg: [-0.01, 0.075, 0.22, 0.22, 0.12], lmg: [-0.03, 0.03, 0.16, 0.2, -0.12], hmg: [-0.08, 0.07, 0.24, 0.26, -0.45], belt: [-0.03, 0.09, 0.2, 0.2, 0.1],
+  bolt: [-0.045, 0.02, 0.2, 0.24, -0.1], carbine: [-0.045, 0.02, 0.2, 0.24, -0.1], atr: [-0.045, 0.02, 0.18, 0.2, -0.1], pistol: [-0.09, 0.09, 0.42, 0.4, -0.5], revolver: [-0.08, 0.09, 0.4, 0.3, -0.35], flame: [-0.04, 0.05, 0.2, 0.2, 0.1] };
+// Путь левой руки: доля времени → где она (0 — на цевье, 1 — у магазина, 2 — внизу за кадром)
+const PATH = [[0, 0], [0.13, 1], [0.2, 1], [0.4, 2], [0.46, 2], [0.66, 1], [0.76, 1], [0.93, 0], [1, 0]];
+const ease = (t) => t * t * (3 - 2 * t);
 
 const _q = new THREE.Quaternion(), _e = new THREE.Euler();
 export class ViewModel {
@@ -32,7 +45,7 @@ export class ViewModel {
       blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
     this.flashMat.color.setScalar(3);
     this.sunI = 1.8; this.hemiI = 1.2; this.toSun = 1; this.toSky = 1; this.sunK = 1; this.skyK = 1; this.probe = 0;
-    this.bobT = 0; this.kickZ = 0; this.kickR = 0; this.flashT = 0;
+    this.bobT = 0; this.kickZ = 0; this.kickR = 0; this.flashT = 0; this.cycleT = 9;
     this.swayX = 0; this.swayY = 0;
     this.visible = true;
   }
@@ -70,9 +83,14 @@ export class ViewModel {
   }
   build(team, wid, optic) {
     const g = new THREE.Group();
-    const mesh = new THREE.Mesh(viewArmsGeo(team, wid, optic), this.mat);
-    g.add(mesh);
-    const G = GUN[wid] || SABRE;
+    const G = GUN[wid] || SABRE, part = (geo) => { const m = new THREE.Mesh(geo, this.mat); g.add(m); return m; };
+    part(viewWeaponGeo(wid, optic));
+    g.armR = part(viewArmGeo(team, wid, 1));
+    if (GUN[wid]) {
+      g.armL = part(viewArmGeo(team, wid, -1));
+      if (wid !== 'revolver' && wid !== 'flame') { g.mag = new THREE.Mesh(viewMagGeo(wid), this.mat); g.mag.visible = false; g.add(g.mag); }
+    }
+    if (BOLTED.has(wid)) { g.bolt = part(viewBoltGeo(optic)); g.bolt.position.y = BOLT_Y; }
     if (!G.pistol && !NO_BAYONET.has(wid)) {
       const bb = new GeoBuilder();
       const mz = G.muzzle;
@@ -101,6 +119,7 @@ export class ViewModel {
     this.kickZ = Math.min(0.14, this.kickZ + (w.kick ?? (w.side ? 0.05 : 0.022)));
     this.kickR = Math.min(0.32, this.kickR + w.recoil * (w.side ? 0.05 : 0.035));
     this.flashT = 0.045;
+    this.cycleT = w.cycle ? 0 : 9;
     if (this.cur) {
       this.cur.flash.rotation.z = Math.random() * Math.PI;
       const s = (0.8 + Math.random() * 0.6) * (GUN[this.cur.wid].pistol ? 0.6 : 1);
@@ -137,9 +156,17 @@ export class ViewModel {
     // Перезарядка и смена оружия
     if (p.reloadT > 0) {
       const k = clamp(1 - p.reloadT / p.weapon.reload, 0, 1);
-      const s = Math.sin(k * Math.PI);
-      y -= s * 0.13; rx -= s * 0.55; rz += s * 0.5;
+      const s = p.weapon.shellReload ? 1 : ease(clamp(Math.min(k / 0.14, (1 - k) / 0.12), 0, 1));
+      this.tilt = lerp(this.tilt || 0, s, Math.min(1, dt * 12));
+    } else this.tilt = lerp(this.tilt || 0, 0, Math.min(1, dt * 9));
+    if (this.tilt > 0.002) {
+      // Ствол вверх и набок, чтобы было видно, как рука меняет магазин
+      const s = this.tilt, t = TILT[wid] || TILT.semi;
+      x += s * t[0]; y += s * (t[1] - ads * 0.05); z += s * 0.02; rx += s * t[2]; ry += s * t[3]; rz += s * t[4];
     }
+    this.hands(g, G, wid, p, dt);
+    const cy = this.cyc || 0;
+    rz -= cy * 0.09; rx += cy * 0.05; y -= cy * 0.008;
     if (p.switchT > 0) {
       const s = Math.sin(clamp(p.switchT / 0.55, 0, 1) * Math.PI * 0.5);
       y -= s * 0.35; rx -= s * 0.8;
@@ -157,6 +184,44 @@ export class ViewModel {
     g.flash.visible = this.flashT > 0 && !(g.optic && ads > 0.85);
     this.visible = !(g.optic && ads > 0.85);
     g.visible = this.visible;
+  }
+  // Руки: перезарядка левой, затвор правой, помпа у ружья
+  hands(g, G, wid, p, dt) {
+    const L = g.armL, R = g.armR, f = G.fore, m = MAG_AT[wid];
+    L.position.set(0, 0, 0); L.rotation.set(0, 0, 0); R.position.set(0, 0, 0);
+    if (g.mag) g.mag.visible = false;
+    let pull = 0, up = 0; // затвор: насколько отведён и поднят
+    if (p.reloadT > 0) {
+      const k = clamp(1 - p.reloadT / p.weapon.reload, 0, 1), d = [m[0] - f[0], m[1] - f[1], m[2] - f[2]];
+      let st;
+      if (p.weapon.shellReload) st = 1 + 0.45 * (0.5 + 0.5 * Math.cos(k * Math.PI * 2));
+      else { let i = 0; while (i < PATH.length - 2 && PATH[i + 1][0] < k) i++; const [a, u] = PATH[i], [b, v] = PATH[i + 1]; st = lerp(u, v, ease(clamp((k - a) / (b - a), 0, 1))); }
+      const lo = Math.max(0, st - 1), hi = Math.min(1, st);
+      // Сверху — в обход ствола слева
+      const side = m[1] > 0 ? -Math.sin(hi * Math.PI) * 0.1 : 0;
+      L.position.set(d[0] * hi + side - lo * 0.16, d[1] * hi - lo * 0.52, d[2] * hi + lo * 0.2);
+      L.rotation.z = lo * 0.2;
+      if (g.mag) {
+        // Вынутый магазин уходит вниз вместе с рукой, новый приходит с ней же
+        const on = p.weapon.shellReload ? k < 0.55 : m[1] > 0 && wid !== 'lmg' ? k > 0.42 && k < 0.72 : (k > 0.18 && k < 0.42) || (k > 0.44 && k < 0.7);
+        g.mag.visible = on;
+        g.mag.position.set(L.position.x - d[0], L.position.y - d[1], L.position.z - d[2]);
+      }
+      if (g.bolt) { const o = ease(clamp(Math.min((k - 0.05) / 0.1, (0.95 - k) / 0.1), 0, 1)); up = ease(clamp(o * 2, 0, 1)); pull = ease(clamp(o * 2 - 1, 0, 1)); }
+      const w = g.bolt ? Math.max(1 - Math.abs(k - 0.1) / 0.12, 1 - Math.abs(k - 0.88) / 0.1, 0) : 0;
+      if (w > 0) R.position.set(0.055 * w, 0.055 * w, (0.02 + pull * 0.08) * w);
+      this.cyc = 0;
+      this.cycleT = 9;
+    } else {
+      this.cycleT = (this.cycleT || 0) + dt;
+      const t = clamp((this.cycleT - 0.16) / 0.52, 0, 1), s = Math.sin(t * Math.PI);
+      this.cyc = lerp(this.cyc || 0, p.weapon.cycle ? s : 0, Math.min(1, dt * 16));
+      if (p.weapon.cycle && t > 0 && t < 1) {
+        const back = Math.sin(clamp((t - 0.2) / 0.6, 0, 1) * Math.PI);
+        if (g.bolt) { up = ease(clamp(Math.min(t / 0.2, (1 - t) / 0.2), 0, 1)); pull = back; const w = ease(clamp(s * 1.8, 0, 1)); R.position.set(0.055 * w, 0.05 * w, (0.015 + back * 0.08) * w); } else if (wid === 'shotgun') L.position.z = back * 0.1;
+      }
+    }
+    if (g.bolt) { g.bolt.rotation.z = up * 1.05; g.bolt.position.z = pull * 0.085; }
   }
   // Удар саблей: замах из-за правого плеча и рубящий мах вниз налево, затем рука уходит из кадра
   swing(g, p) {
