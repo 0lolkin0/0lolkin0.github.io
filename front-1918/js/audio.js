@@ -215,7 +215,7 @@ export class GameAudio {
       o.start(s); o.stop(s + 1);
     });
   }
-  whistle() {
+  whistle(vol = 1) {
     if (!this.ctx) return;
     const ctx = this.ctx, t0 = this.t;
     const o = ctx.createOscillator(), lfo = ctx.createOscillator(), lg = ctx.createGain(), g = ctx.createGain();
@@ -223,8 +223,8 @@ export class GameAudio {
     lfo.frequency.value = 28; lg.gain.value = 140;
     lfo.connect(lg); lg.connect(o.frequency);
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.13, t0 + 0.04);
-    g.gain.setValueAtTime(0.13, t0 + 0.9);
+    g.gain.exponentialRampToValueAtTime(0.13 * vol, t0 + 0.04);
+    g.gain.setValueAtTime(0.13 * vol, t0 + 0.9);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.25);
     o.connect(g); g.connect(this.master);
     o.start(t0); lfo.start(t0); o.stop(t0 + 1.3); lfo.stop(t0 + 1.3);

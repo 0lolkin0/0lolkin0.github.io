@@ -298,7 +298,7 @@ export class BotBrain {
   }
   pickObjective() {
     const s = this.s, g = this.g;
-    const flags = g.flags;
+    const flags = g.activeFlags;
     if (!flags.length) {
       // Схватка: идём к центру событий
       const p = g.hotspot(s.team);
@@ -306,8 +306,8 @@ export class BotBrain {
       this.mode = 'move';
       return;
     }
-    let target = null;
-    if (s.squad && g.player && g.player.state === 'alive' && g.playerObjective) target = g.playerObjective;
+    let target = g.assault ? g.assault.rally(s) : null;
+    if (!target && s.squad && g.player && g.player.state === 'alive' && g.playerObjective) target = g.playerObjective;
     if (!target) {
       let best = -Infinity;
       for (const f of flags) {
@@ -426,7 +426,7 @@ export class BotBrain {
       if (this.objT <= 0 || !this.goal) {
         this.objT = rand(15, 25);
         let tf = null, bv = -Infinity;
-        for (const f of g.flags) {
+        for (const f of g.activeFlags) {
           const d = Math.hypot(f.x - tank.pos.x, f.z - tank.pos.z);
           const v = (f.owner !== s.team ? 1 : f.contested ? 0.8 : -1) - d / 300 + Math.random() * 0.3;
           if (v > bv) { bv = v; tf = f; }
@@ -476,7 +476,9 @@ export class BotBrain {
       this.errYaw *= Math.exp(-dt / 1.2);
       const err = Math.abs(angleDiff(tank.turretYaw, ti.aimYaw));
       if (err < 0.06) {
-        ti.fire = !!tank.cfg.shell && tank.reload <= 0 && (t.vehicle || dh > 12);
+        // По пехоте экипаж бережёт снаряды и чаще бьёт из пулемёта
+        ti.fire = !!tank.cfg.shell && tank.reload <= 0 && (t.vehicle || (dh > 12 && g.time > (this.shellAt || 0)));
+        if (ti.fire && !t.vehicle) this.shellAt = g.time + rand(5, 11);
         ti.mg = dh < (tank.cfg.shell ? 70 : 95) && !t.inside;
       }
     } else {
@@ -535,7 +537,10 @@ export class BotBrain {
     ti.aimPitch = Math.atan2((hull ? tp.y + 1.1 : cfg.shell ? t.pos.y + 0.2 : t.aimY) - m.y + drop, dh);
     this.errYaw *= Math.exp(-dt / 1.2);
     if (this.reactT > 0 || Math.abs(angleDiff(gun.turretYaw, ti.aimYaw)) > 0.06) return;
-    if (cfg.shell) ti.fire = gun.reload <= 0 && (hull || dh > 14);
+    if (cfg.shell) {
+      ti.fire = gun.reload <= 0 && (hull || (dh > 14 && g.time > (this.shellAt || 0)));
+      if (ti.fire && !hull) this.shellAt = g.time + rand(4, 9);
+    }
     else {
       // Пулемёт бьёт очередями
       this.burstT = (this.burstT ?? rand(0.6, 1.4)) - dt;

@@ -179,14 +179,14 @@ export const NAMES = [
 export const SQUAD_NAMES = ['Альфа', 'Браво', 'Чарли', 'Дельта'];
 
 export const DEFAULT_SETTINGS = {
-  map: 'field', mode: 'conquest', team: 0, bots: 12, difficulty: 1, length: 1,
+  map: 'field', mode: 'conquest', role: 'att', team: 0, bots: 12, difficulty: 1, length: 1,
   sens: 1.0, mouseSens: 1.0, aimAssist: 0.6, quality: 'auto', volume: 0.8, vibration: true, fov: 75, leftFire: true, invertY: false, showFps: false, gfx: null,
 };
 // Названия оружия для ленты убийств
 export const WNAME = {
   smg: 'ПП-18', semi: 'СВ-16', lmg: 'РП-15', bolt: 'СН-98', revolver: 'револьвер', pistol: 'пистолет', frag: 'граната', at: 'ПТ-граната',
   shotgun: 'ОР-97', auto: 'АВ-16', hmg: 'СП-08', carbine: 'КК-95', atr: 'ПТР-18', gas: 'газ', gun: 'орудие', car: 'броневик', blast: 'взрыв боеприпасов',
-  melee: 'штык', tank: 'танк', mg: 'пулемёт', airship: 'цеппелин', fall: 'падение', flare: 'ракета',
+  melee: 'штык', arty: 'артиллерия', crush: 'гусеницы', tmg: 'пулемёт танка', tank: 'танк', mg: 'пулемёт', airship: 'цеппелин', fall: 'падение', flare: 'ракета',
 };
 export const MATCH_LENGTH = [
   { name: 'Короткий', tickets: 130, tdm: 50, time: 10 * 60 },
@@ -194,7 +194,12 @@ export const MATCH_LENGTH = [
   { name: 'Долгий', tickets: 400, tdm: 150, time: 30 * 60 },
 ];
 
-export const MODE_NAMES = { conquest: 'Захват', tdm: 'Схватка' };
+export const MODE_NAMES = { conquest: 'Захват', assault: 'Штурм', tdm: 'Схватка' };
+export const MODE_DESC = {
+  conquest: 'Захват: держите больше флагов, чтобы враг терял подкрепления.',
+  assault: 'Штурм: атакующие берут полосы обороны одну за другой, пока не кончились подкрепления. Обороне нужно выстоять.',
+  tdm: 'Схватка: побеждает сторона, первой выбившая врага.',
+};
 // Советы на экране загрузки; pc — только для компьютера
 export const TIPS = [
   { text: 'Пометьте врага — его увидит весь отряд. За помощь в уничтожении помеченного дают очки.' },

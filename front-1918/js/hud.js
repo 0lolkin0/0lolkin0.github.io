@@ -112,7 +112,7 @@ export class Hud {
     const html = cols.map((list, t) => {
       const rel = t === g.player.team ? 'friend' : 'enemy';
       const rows = list.map((s) => `<tr class="${s.isPlayer ? 'me' : s.squad ? 'squad' : ''}"><td>${s.name}${s.state === 'dead' ? ' <i>✝</i>' : s.state === 'downed' ? ' <i>✚</i>' : ''}</td><td>${s.cls.name}</td><td>${s.stats.kills}</td><td>${s.stats.deaths}</td><td>${s.stats.score}</td></tr>`).join('');
-      return `<div class="scol ${rel}"><h3>${TEAMS[t].name} · ${Math.max(0, Math.ceil(g.teams[t].tickets))}</h3><table><tr><th>Боец</th><th>Класс</th><th>У</th><th>С</th><th>Очки</th></tr>${rows}</table></div>`;
+      return `<div class="scol ${rel}"><h3>${TEAMS[t].name} · ${g.ticketText(t)}</h3><table><tr><th>Боец</th><th>Класс</th><th>У</th><th>С</th><th>Очки</th></tr>${rows}</table></div>`;
     }).join('');
     $('scoresBody').innerHTML = html;
   }
@@ -150,16 +150,17 @@ export class Hud {
     const g = this.g, p = g.player;
     const my = p.team, en = 1 - my;
     const T = g.teams;
-    this.set('tk0', Math.max(0, Math.ceil(T[my].tickets)));
-    this.set('tk1', Math.max(0, Math.ceil(T[en].tickets)));
-    const max = g.maxTickets;
-    $('tb0').style.width = clamp(T[my].tickets / max, 0, 1) * 100 + '%';
-    $('tb1').style.width = clamp(T[en].tickets / max, 0, 1) * 100 + '%';
-    this.set('timer', fmtTime(g.timeLeft));
+    this.set('tk0', g.ticketText(my));
+    this.set('tk1', g.ticketText(en));
+    // В штурме у обороны полоска — сколько полос ещё не взято
+    const as = g.assault, part = (t) => (as && t === as.def ? as.left / as.list.length : clamp(T[t].tickets / g.maxTickets, 0, 1)) * 100 + '%';
+    $('tb0').style.width = part(my);
+    $('tb1').style.width = part(en);
+    this.set('timer', as ? `Полоса ${Math.min(as.cur + 1, as.list.length)}/${as.list.length} · ` + (as.lock > 0 ? `приступ через ${Math.ceil(as.lock)} с` : as.overtime ? 'дополнительное время' : fmtTime(g.timeLeft)) : fmtTime(g.timeLeft));
     g.flags.forEach((f, i) => {
       const el = this.flagEls[i];
       const rel = this.rel(f.owner);
-      const cls = 'fchip ' + rel + (f.contested ? ' hot' : '') + (g.playerFlag === f ? ' here' : '');
+      const cls = 'fchip ' + rel + (f.contested ? ' hot' : '') + (g.playerFlag === f ? ' here' : '') + (f.active ? '' : ' off');
       if (el.className !== cls) el.className = cls;
       const c = f.control * (my === 0 ? 1 : -1);
       el.firstChild.style.height = Math.abs(c) * 100 + '%';
@@ -172,7 +173,8 @@ export class Hud {
       cap.hidden = false;
       const c = pf.control * (my === 0 ? 1 : -1);
       let label;
-      if (pf.owner === my && c >= 0.999) label = `Флаг ${pf.id} «${pf.name}» — наш`;
+      if (as && as.lock > 0) label = `Полоса откроется через ${Math.ceil(as.lock)} с`;
+      else if (pf.owner === my && c >= 0.999) label = `Флаг ${pf.id} «${pf.name}» — наш`;
       else if (pf.cnt[my] > pf.cnt[en]) label = pf.owner === en ? `Нейтрализация ${pf.id}…` : `Захват ${pf.id}…`;
       else if (pf.cnt[en] > pf.cnt[my]) label = `Враг захватывает ${pf.id}!`;
       else if (pf.cnt[en] > 0) label = `Флаг ${pf.id} оспаривается`;
@@ -245,7 +247,7 @@ export class Hud {
     c.textBaseline = 'middle';
     // Флаги
     c.font = `700 ${13 * D}px Oswald, sans-serif`;
-    for (const f of g.flags) {
+    for (const f of g.activeFlags) {
       const pt = this.project(f.x, f.pole.y + 7, f.z);
       if (!pt) continue;
       const d = Math.hypot(f.x - cam.x, f.z - cam.z);
@@ -445,7 +447,7 @@ export class Hud {
     // Флаги
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.font = `700 ${S * 0.085}px Oswald, sans-serif`;
-    for (const f of g.flags) {
+    for (const f of g.activeFlags) {
       let pt = toS(f.x, f.z);
       const dd = Math.hypot(pt[0] - S / 2, pt[1] - S / 2), lim = S / 2 - S * 0.07;
       if (dd > lim) pt = [S / 2 + ((pt[0] - S / 2) / dd) * lim, S / 2 + ((pt[1] - S / 2) / dd) * lim];
@@ -560,6 +562,7 @@ export class Hud {
     for (const f of g.flags) {
       const [x, y] = toS(f.x, f.z);
       const rel = this.rel(f.owner);
+      c.globalAlpha = f.active ? 1 : 0.4;
       c.fillStyle = 'rgba(15,12,10,0.7)'; c.beginPath(); c.arc(x, y, 16, 0, TAU); c.fill();
       c.lineWidth = 3;
       c.strokeStyle = COL[rel]; c.beginPath(); c.arc(x, y, 13, 0, TAU); c.stroke();
@@ -568,6 +571,7 @@ export class Hud {
       c.beginPath(); c.arc(x, y, 18, -Math.PI / 2, -Math.PI / 2 + Math.abs(prog) * TAU); c.stroke();
       c.fillStyle = COL[rel]; c.font = '700 15px Oswald, sans-serif'; c.fillText(f.id, x, y + 1);
       c.fillStyle = 'rgba(236,229,209,0.85)'; c.font = '500 10px Oswald, sans-serif'; c.fillText(f.name, x, y + 28);
+      c.globalAlpha = 1;
     }
     if (!live) return toS;
     for (const s of g.soldiers) {

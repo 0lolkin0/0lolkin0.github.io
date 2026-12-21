@@ -319,12 +319,12 @@ function nestGeos() {
 export const VEHICLES = {
   light: {
     name: 'Лёгкий танк', short: 'ТАНК', inside: 'Вы в танке', hp: 1000, speed: 6.8, rev: 3.2, acc: 3.2, brake: 6, turn: 0.85, radius: 2.3, len: 2.1, wid: 1.2, turretTurn: 1.3,
-    reload: 3.4, shell: { dmg: 115, radius: 5.5, direct: 260 }, mg: { dmg: 22, cd: 0.1 }, hit: [1.5, 1.3, 2.8], hitY: 1.3, cam: [9, 3.6], respawn: 50, score: 500, muzzleZ: -1.6, mass: 2,
+    reload: 3.4, shell: { dmg: 100, radius: 4.8, direct: 260 }, mg: { dmg: 22, cd: 0.1 }, hit: [1.5, 1.3, 2.8], hitY: 1.3, cam: [9, 3.6], respawn: 50, score: 500, muzzleZ: -1.6, mass: 2,
     geos: tankGeos, turret: (t) => [0, t === 0 ? 1.72 : 2.2, t === 0 ? 0.3 : 0], pivot: [0, 0.38, -0.82],
   },
   heavy: {
     name: 'Тяжёлый танк', short: 'ТЯЖ. ТАНК', inside: 'Вы в тяжёлом танке', hp: 1800, speed: 4.3, rev: 2.4, acc: 2.2, brake: 5, turn: 0.55, radius: 3.1, len: 3.0, wid: 1.6, turretTurn: 0.95,
-    reload: 4.4, shell: { dmg: 140, radius: 6.5, direct: 340 }, mg: { dmg: 24, cd: 0.085 }, hit: [2.2, 1.6, 3.6], hitY: 1.6, cam: [12, 4.6], respawn: 80, score: 800, muzzleZ: -1.48, mass: 3,
+    reload: 4.4, shell: { dmg: 125, radius: 5.6, direct: 340 }, mg: { dmg: 24, cd: 0.085 }, hit: [2.2, 1.6, 3.6], hitY: 1.6, cam: [12, 4.6], respawn: 80, score: 800, muzzleZ: -1.48, mass: 3,
     geos: heavyGeos, turret: () => [0, 2.68, 0.2], pivot: [0, 0.36, -0.92],
   },
   car: {
@@ -337,7 +337,7 @@ export const VEHICLES = {
   // follow — скорость, с которой лафет доворачивается за стволом
   gun: {
     name: 'Полевая пушка', short: 'ПУШКА', inside: 'Вы у полевой пушки', use: 'К орудию', gone: 'Полевая пушка уничтожена', hp: 420, speed: 0, rev: 0, acc: 1, brake: 1, turn: 0, radius: 1.5, len: 1.1, wid: 0.8, turretTurn: 1.0,
-    reload: 2.8, shell: { dmg: 120, radius: 5.5, direct: 280 }, mg: null, hit: [0.95, 0.75, 1.3], hitY: 0.75, cam: [5, 2], respawn: 70, score: 150, muzzleZ: -1.9, mass: 40,
+    reload: 2.8, shell: { dmg: 105, radius: 4.8, direct: 280 }, mg: null, hit: [0.95, 0.75, 1.3], hitY: 0.75, cam: [5, 2], respawn: 70, score: 150, muzzleZ: -1.9, mass: 40,
     static: true, follow: 0.7, seat: 1.5, eye: [0, 1.24, 0.8], geos: gunGeos, turret: () => [0, 0.62, 0], pivot: [0, 0.3, -0.05],
   },
   nest: {
@@ -543,7 +543,7 @@ export class Tank {
         if (s.state === 'dead' || s.vehicle) continue;
         const dx = s.pos.x - p.x, dz = s.pos.z - p.z;
         if (dx * dx + dz * dz > r2 || Math.abs(s.pos.y - p.y) > 2) continue;
-        if (s.team !== this.team) g.combat.damage(s, 200, this.driver, 'tank', false, dx, dz, true);
+        if (s.team !== this.team) g.combat.damage(s, 200, this.driver, 'crush', false, dx, dz, true);
       }
       // Пыль и грязь из-под гусениц и колёс
       if (Math.random() < dt * 6) g.effects.dust(p.x - fx * L * 0.9 * Math.sign(this.speed) + rand(-1, 1), p.y + 0.3, p.z - fz * L * 0.9 * Math.sign(this.speed) + rand(-1, 1));
@@ -706,7 +706,7 @@ export class Airship {
     }
     // Цель — вражеский флаг (или центр)
     let best = null, bd = Infinity;
-    for (const f of g.flags) {
+    for (const f of g.activeFlags) {
       if (f.owner === this.team) continue;
       const d = Math.hypot(f.x - this.pos.x, f.z - this.pos.z) + (f.owner === -1 ? 60 : 0);
       if (d < bd) { bd = d; best = f; }

@@ -14,8 +14,9 @@ import { Hud } from './hud.js';
 import { Gfx, makeSky, Grass } from './gfx.js';
 import { Post, GFX_PRESETS, GFX_KEYS, SHADOW_LEVELS, GRASS_LEVELS, TONE, needsPost, LAYER_NO_GBUFFER, LAYER_FOLIAGE } from './post.js';
 import { View } from './lod.js';
+import { Assault } from './modes.js';
 import { ICONS } from './icons.js';
-import { TEAMS, CLASSES, CLASS_BY_ID, DIFFICULTY, NAMES, SQUAD_NAMES, SCORE, DEFAULT_SETTINGS, MATCH_LENGTH, rankFor, WEAPONS, GADGETS, SIGHTS, GRENADE_TYPES, MODE_NAMES, TIPS } from './config.js';
+import { TEAMS, CLASSES, CLASS_BY_ID, DIFFICULTY, NAMES, SQUAD_NAMES, SCORE, DEFAULT_SETTINGS, MATCH_LENGTH, rankFor, WEAPONS, GADGETS, SIGHTS, GRENADE_TYPES, MODE_NAMES, MODE_DESC, TIPS } from './config.js';
 import { clamp, lerp, angleDiff, yawTo, DEG, TAU, rand, pick, dirFromYawPitch, fmtTime, smoothstep } from './util.js';
 
 const $ = (id) => document.getElementById(id);
@@ -336,7 +337,7 @@ class Game {
     this.soldiers = [];
     this.vehicles = [];
     this.tanks = [];
-    this.flags = [];
+    this.flags = []; this.activeFlags = []; this.assault = null;
     this.applyQuality();
   }
   // Память видеокарты от прошлой карты освобождаем сразу, не дожидаясь сборщика мусора (важно на телефонах)
@@ -447,8 +448,10 @@ class Game {
     this.endT = 0;
     this.winner = -1;
     this.flags = this.mode === 'tdm' ? [] : this.world.def.flags.map((f, i) => ({
-      ...f, owner: -1, control: 0, cnt: [0, 0], contested: false, pole: this.world.flagPoles[i], obj: this.flagObjs[i],
+      ...f, active: true, owner: -1, control: 0, cnt: [0, 0], contested: false, pole: this.world.flagPoles[i], obj: this.flagObjs[i],
     }));
+    this.activeFlags = this.flags;
+    this.assault = null;
     for (const fo of this.flagObjs) { fo.cloth.visible = this.mode !== 'tdm'; fo.ring.visible = this.mode !== 'tdm'; }
     // Солдаты
     const pteam = st.team === 1 ? 1 : 0;
@@ -469,6 +472,12 @@ class Game {
         if (isPlayer) { this.player = s; s.sights = this.save.sights; }
       }
     }
+    if (this.mode === 'assault') {
+      this.timeLeft = len.time * 0.5;
+      this.maxTickets = Math.round(len.tickets * 0.62 * perTeam / 12 / 5) * 5;
+      this.assault = new Assault(this, st.role === 'def' ? 1 - pteam : pteam, this.timeLeft);
+      this.teams[this.assault.att].tickets = this.maxTickets;
+    }
     this.squadName = pick(SQUAD_NAMES);
     // Техника: лёгкий танк у каждой стороны; в больших боях ещё броневик, а позже подходит тяжёлый танк
     this.tanks = [];
@@ -482,11 +491,12 @@ class Game {
       if (sp) this.tanks.push(new Tank(this, -1, sp, i % 2 ? 'gun' : 'nest'));
     });
     this.vehicles = [...this.tanks];
-    this.heavyAt = perTeam >= 12 ? 200 : Infinity;
+    this.heavyAt = perTeam >= 12 && !this.assault ? 200 : Infinity;
     // Боты появляются в штабе
     for (const s of this.soldiers) if (!s.isPlayer || AUTOPLAY) this.spawnSoldier(s, this.botSpawnChoice(s, true));
     for (const fo of this.hqCloth) fo.material.color.setHex(0xe8e2d0);
     this.world.hqBanners.forEach((b, i) => this.hqCloth[i].material.color.setHex(this.relColor(b.team)));
+    this.flagLook();
     this.hud.setup();
     this.running = true;
     this.paused = false;
@@ -529,7 +539,7 @@ class Game {
     const hq = this.world.def.hq[team];
     const opts = [{ kind: 'hq', label: 'Штаб', x: hq.x, z: hq.z }];
     for (const f of this.flags) {
-      if (f.owner === team && f.cnt[1 - team] === 0) opts.push({ kind: 'flag', label: `Флаг ${f.id}`, x: f.x, z: f.z, flag: f });
+      if (this.assault ? this.assault.canSpawn(f, team) : f.owner === team && f.cnt[1 - team] === 0) opts.push({ kind: 'flag', label: `Флаг ${f.id}`, x: f.x, z: f.z, flag: f });
     }
     for (const s of this.soldiers) {
       if (!s.squad || s.team !== team || s.state !== 'alive' || s.vehicle) continue;
@@ -567,7 +577,8 @@ class Game {
   botSpawnChoice(s, initial = false) {
     const team = s.team;
     const opts = this.spawnOptions(team).filter((o) => o.kind !== 'squad' || s.squad);
-    if (initial) return opts[0];
+    // В штурме оборона с самого начала стоит на своей полосе
+    if (initial) return this.assault && team === this.assault.def ? pick(opts.filter((o) => o.flag && o.flag.active)) || opts[0] : opts[0];
     const tks = opts.filter((o) => o.kind === 'tank' && this.time - o.tank.lastDriverExit > 8);
     if (tks.length && Math.random() < 0.4 && !s.squad) return pick(tks);
     if (s.squad) {
@@ -669,12 +680,13 @@ class Game {
     btn.textContent = btn.disabled ? `Подкрепление через ${Math.ceil(wait)}…` : `В бой: ${this.deploySel.label}`;
     this.renderSpawnList(opts);
     const my = p.team;
-    $('dTk0').textContent = Math.max(0, Math.ceil(this.teams[my].tickets));
-    $('dTk1').textContent = Math.max(0, Math.ceil(this.teams[1 - my].tickets));
+    $('dTk0').textContent = this.ticketText(my);
+    $('dTk1').textContent = this.ticketText(1 - my);
     $('dTeam0').textContent = TEAMS[my].name;
     $('dTeam1').textContent = TEAMS[1 - my].name;
     $('dMode').textContent = MODE_NAMES[this.mode] + ' · ' + this.world.def.name + ' · ' + fmtTime(this.timeLeft);
   }
+  ticketText(t) { return this.assault && t === this.assault.def ? '∞' : String(Math.max(0, Math.ceil(this.teams[t].tickets))); }
   deployXform() {
     const cv = $('deployMap');
     const r = cv.getBoundingClientRect();
@@ -708,6 +720,7 @@ class Game {
     // Флаги
     for (const f of this.flags) {
       const [x, y] = toS(f.x, f.z);
+      c.globalAlpha = f.active ? 1 : 0.4;
       c.fillStyle = 'rgba(15,12,10,0.65)';
       c.beginPath(); c.arc(x, y, 15, 0, TAU); c.fill();
       c.strokeStyle = f.owner < 0 ? '#e8e2d0' : f.owner === p.team ? '#5fb4ff' : '#ff4a3d';
@@ -716,6 +729,7 @@ class Game {
       c.fillStyle = c.strokeStyle;
       c.font = '700 15px Oswald, sans-serif';
       c.fillText(f.id, x, y + 1);
+      c.globalAlpha = 1;
     }
     // Свои
     for (const s of this.soldiers) {
@@ -758,7 +772,7 @@ class Game {
     const opts = this.spawnOptions(p.team, true);
     const sel = opts.find((o) => o.kind === this.deploySel.kind && o.label === this.deploySel.label) || opts[0];
     this.spawnSoldier(p, sel);
-    if (this.firstDeploy) { this.audio.whistle(); this.hud.announce(this.mode === 'tdm' ? 'Уничтожьте врага!' : 'Захватите флаги!', true); }
+    if (this.firstDeploy) { this.audio.whistle(); this.hud.announce(this.mode === 'tdm' ? 'Уничтожьте врага!' : this.assault ? this.assault.goal(p.team) : 'Захватите флаги!', true); }
     this.firstDeploy = false;
     this.enterPlay();
   }
@@ -888,7 +902,7 @@ class Game {
     $('rotate').hidden = true;
     this.clearMatch();
     this.soldiers = [];
-    this.flags = [];
+    this.flags = []; this.activeFlags = []; this.assault = null;
     this.soldierR.update([], 0, null, this.view);
     for (const fo of this.flagObjs) { fo.cloth.visible = true; fo.ring.visible = true; fo.cloth.material.color.setHex(0xe8e2d0); fo.ring.material.color.setHex(0xe8e2d0); }
     document.body.classList.remove('ended', 'downed', 'in-tank');
@@ -951,7 +965,7 @@ class Game {
     }
   }
   onDeath(t) {
-    this.teams[t.team].tickets -= 1;
+    if (!this.assault || t.team === this.assault.att) this.teams[t.team].tickets -= 1;
     if (t.vehicle) t.vehicle.exit();
     if (t.isPlayer) {
       $('downed').hidden = true;
@@ -1282,7 +1296,8 @@ class Game {
       if (s.state !== 'dead' || (s.isPlayer && !AUTOPLAY)) continue;
       if (s.isPlayer) continue;
       s.respawnT -= dt;
-      if (s.respawnT > 0) continue;
+      // В штурме атакующие поднимаются волной, а не по одному
+      if (s.respawnT > 0 || (this.assault && s.team === this.assault.att && !this.assault.wave)) continue;
       if (Math.random() < 0.2) s.setClass(pick(['assault', 'assault', 'medic', 'medic', 'support', 'scout']));
       this.spawnSoldier(s, this.botSpawnChoice(s));
     }
@@ -1295,6 +1310,7 @@ class Game {
     const held = [0, 0];
     for (const f of this.flags) {
       f.cnt[0] = 0; f.cnt[1] = 0;
+      if (!f.active) { f.contested = false; continue; }
       for (const s of this.soldiers) {
         if (s.state !== 'alive') continue;
         const dx = s.pos.x - f.x, dz = s.pos.z - f.z;
@@ -1305,8 +1321,9 @@ class Game {
       }
       const diff = f.cnt[0] - f.cnt[1];
       const prevOwner = f.owner;
-      if (diff !== 0) {
-        const rate = 0.07 * (1 + 0.35 * (Math.min(Math.abs(diff), 4) - 1));
+      if (this.assault && this.assault.lock > 0) { /* полоса ещё закрыта: оборона занимает позиции */ }
+      else if (diff !== 0) {
+        const rate = (this.assault ? 0.056 : 0.07) * (1 + 0.35 * (Math.min(Math.abs(diff), 4) - 1));
         f.control = clamp(f.control + Math.sign(diff) * rate * dt, -1, 1);
       } else if (!f.cnt[0] && !f.cnt[1]) {
         const tgt = f.owner === 0 ? 1 : f.owner === 1 ? -1 : 0;
@@ -1319,15 +1336,11 @@ class Game {
       f.contested = f.owner >= 0 && f.cnt[1 - f.owner] > 0;
       if (f.owner !== prevOwner) this.onFlagChange(f, prevOwner);
       if (f.owner >= 0) held[f.owner]++;
-      // Флаг ползёт по флагштоку
-      const fo = f.obj;
-      fo.cloth.position.y = f.pole.y + 1.6 + Math.abs(f.control) * 6.6;
-      const side = f.control > 0.001 ? 0 : f.control < -0.001 ? 1 : -1;
-      fo.cloth.material.color.setHex(this.relColor(Math.abs(f.control) < 0.02 ? -1 : side));
-      fo.ring.material.color.setHex(this.relColor(f.owner));
     }
+    this.flagLook();
     // Утечка очков подкрепления
-    for (let t = 0; t < 2; t++) {
+    if (this.assault) this.assault.update(dt);
+    else for (let t = 0; t < 2; t++) {
       const o = 1 - t;
       if (held[o] > held[t] && held[o] >= 3) T[t].tickets -= (0.08 + 0.08 * (held[o] - held[t])) * dt;
     }
@@ -1338,14 +1351,31 @@ class Game {
       if (this.playerFlag && (this.playerFlag.owner !== p.team || this.playerFlag.contested)) this.playerObjective = this.playerFlag;
       else {
         let best = null, bd = Infinity;
-        for (const f of this.flags) {
-          if (f.owner === p.team && !f.contested) continue;
+        const holding = this.assault && p.team === this.assault.def;
+        for (const f of this.activeFlags) {
+          if (f.owner === p.team && !f.contested && !holding) continue;
           const d = Math.hypot(f.x - p.pos.x, f.z - p.pos.z);
           if (d < bd) { bd = d; best = f; }
         }
         this.playerObjective = best;
       }
     }
+  }
+  // Полотнище ползёт по флагштоку, круг окрашен в цвет владельца
+  flagLook() {
+    for (const f of this.flags) {
+      const fo = f.obj, side = f.control > 0.001 ? 0 : f.control < -0.001 ? 1 : -1;
+      fo.cloth.position.y = f.pole.y + 1.6 + Math.abs(f.control) * 6.6;
+      fo.cloth.material.color.setHex(this.relColor(Math.abs(f.control) < 0.02 ? -1 : side));
+      fo.ring.material.color.setHex(this.relColor(f.owner));
+      fo.ring.visible = f.active;
+    }
+  }
+  // Штурм продвинулся: атакующим подходит тяжёлый танк
+  onSector(n) {
+    if (n !== 1 || this.soldiers.length < 20) return;
+    const t = this.assault.att, hv = new Tank(this, t, this.vehSpawn(t, 'heavy'), 'heavy');
+    this.tanks.push(hv); this.vehicles.push(hv);
   }
   onFlagChange(f, prev) {
     const p = this.player;
@@ -1456,7 +1486,8 @@ class Game {
     if (this.state !== 'play' && this.state !== 'deploy' && this.state !== 'pause') return;
     const T = this.teams;
     let w = -1;
-    if (T[0].tickets <= 0) w = 1;
+    if (this.assault) w = this.assault.result();
+    else if (T[0].tickets <= 0) w = 1;
     else if (T[1].tickets <= 0) w = 0;
     else if (this.timeLeft <= 0) w = T[0].tickets >= T[1].tickets ? 0 : 1;
     if (w < 0) return;
@@ -1488,7 +1519,8 @@ class Game {
     this.persist();
     $('endTitle').textContent = good ? 'Победа' : 'Поражение';
     $('endTitle').className = good ? 'good' : 'bad';
-    $('endSub').textContent = `${TEAMS[this.winner].name} побеждают · ${this.world.def.name}`;
+    const as = this.assault;
+    $('endSub').textContent = `${as ? (this.winner === as.att ? 'Оборона прорвана' : `Приступ отбит, взято полос: ${as.cur} из ${as.list.length}`) : TEAMS[this.winner].name + ' побеждают'} · ${this.world.def.name}`;
     const all = this.soldiers.slice().sort((a, b) => b.stats.score - a.stats.score);
     const place = all.indexOf(p) + 1;
     $('endStats').innerHTML = [
@@ -1729,11 +1761,13 @@ class Game {
     };
     seg('optMap', MAP_LIST.map((m) => [m.id, m.name]), 'map');
     seg('optMode', Object.entries(MODE_NAMES), 'mode');
+    seg('optRole', [['att', 'Атака'], ['def', 'Оборона']], 'role');
+    $('optRole').parentElement.hidden = st.mode !== 'assault';
     seg('optTeam', [[0, TEAMS[0].name], [1, TEAMS[1].name]], 'team');
     seg('optBots', [[6, '6×6'], [10, '10×10'], [12, '12×12'], [16, '16×16']], 'bots');
     seg('optDiff', DIFFICULTY.map((d) => [d.id, d.name]), 'difficulty');
     seg('optLen', MATCH_LENGTH.map((l, i) => [i, l.name]), 'length');
-    $('mapDesc').textContent = MAPS[st.map].desc + (st.mode === 'tdm' ? ' Схватка: побеждает сторона, первой выбившая врага.' : ' Захват: держите больше флагов, чтобы враг терял подкрепления.');
+    $('mapDesc').textContent = MAPS[st.map].desc + ' ' + MODE_DESC[st.mode];
   }
   renderSettings() {
     const st = this.settings, g = this.g();

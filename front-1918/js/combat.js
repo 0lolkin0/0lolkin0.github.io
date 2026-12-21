@@ -183,7 +183,7 @@ export class Combat {
         let k = 1;
         if (vehicle && vehicle.kind === 'airship' && res.target.isPlayer) k = g.diff.dmgMul;
         else if (shooter && shooter.bot && res.target.isPlayer) k = g.diff.dmgMul;
-        this.damage(res.target, dmg * (res.head ? 1.5 : 1) * k, shooter, vehicle ? (vehicle.wname || vehicle.kind) : 'mg', res.head, d.x, d.z, false);
+        this.damage(res.target, dmg * (res.head ? 1.5 : 1) * k, shooter, vehicle ? (vehicle.wname === 'tank' ? 'tmg' : vehicle.wname || vehicle.kind) : 'mg', res.head, d.x, d.z, false);
         g.effects.blood(hx, hy, hz, -d.x, -d.y, -d.z);
       }
     } else if (res.world) g.effects.impact(hx, hy, hz, res.nx, res.ny, res.nz, res.mat);
