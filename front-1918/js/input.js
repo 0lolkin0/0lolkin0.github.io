@@ -195,7 +195,7 @@ export class Input {
       if (kx || ky) { const l = Math.hypot(kx, ky); mx = kx / l; my = ky / l; }
       if (K.has('ShiftLeft') || K.has('ShiftRight')) sprint = true;
     }
-    const inTank = !!(this.g.player && this.g.player.vehicle);
+    const inTank = !!(this.g.player && this.g.player.crew);
     const out = {
       mx, my, sprint,
       dx: this.lookDX, dy: this.lookDY,

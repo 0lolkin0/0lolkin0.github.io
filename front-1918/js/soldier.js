@@ -82,6 +82,7 @@ export class Soldier {
   get prone() { return this.proneT > 0.5; }
   get eyeY() {
     if (this.state === 'downed') return this.pos.y + 0.35;
+    if (this.mount) return this.pos.y + 1.7;
     return this.pos.y + lerp(lerp(1.6, 1.12, this.crouchT), 0.42, this.proneT);
   }
   get moving() { return this.vel.x * this.vel.x + this.vel.z * this.vel.z > 0.5; }
@@ -142,6 +143,16 @@ export class Soldier {
       out.bx = p.x + bx * 1.45; out.by = p.y + 0.2; out.bz = p.z + bz * 1.45;
       out.r = 0.24;
       out.hx = p.x - bx * 0.02; out.hy = p.y + 0.3; out.hz = p.z - bz * 0.02; out.hr = 0.16;
+      return out;
+    }
+    const h = this.mount;
+    if (h) {
+      // В седле: корпус над конём, на скаку подан вперёд
+      const l = 0.06 + Math.min(0.2, Math.abs(h.speed) * 0.016), fx = h.forwardX * l, fz = h.forwardZ * l;
+      out.ax = p.x; out.ay = p.y + 0.9; out.az = p.z;
+      out.bx = p.x + fx * 0.6; out.by = p.y + 1.42; out.bz = p.z + fz * 0.6;
+      out.r = 0.27;
+      out.hx = p.x + fx; out.hy = p.y + 1.7; out.hz = p.z + fz; out.hr = 0.17;
       return out;
     }
     const c = this.crouchT;
@@ -407,6 +418,7 @@ export class Soldier {
     s *= lerp(1, 0.75, this.crouchT);
     s *= lerp(1, 0.45, this.proneT);
     if (!this.onGround) s *= 2;
+    if (this.mount) s *= 1.15 + Math.abs(this.mount.speed) * 0.045;
     if (this.bot) s *= this.game.diff.spreadMul;
     return s * DEG;
   }
@@ -441,7 +453,7 @@ export class SoldierRenderer {
     const two = (make, n, name) => [mk(make(), n, name), mk(lowDetail(make), n, name + ':far')];
     this.teams = [0, 1].map((t) => {
       const arms = {};
-      for (const w of WEAPON_IDS) arms[w] = two(() => armsGeo(t, w), perTeam, 'arms');
+      for (const w of [...WEAPON_IDS, 'sabre']) arms[w] = two(() => armsGeo(t, w), w === 'sabre' ? 8 : perTeam, 'arms');
       const elite = {};
       for (const id in ELITES) elite[id] = two(() => torsoGeo(t, id), 6, 'elite');
       return { elite, thigh: two(() => thighGeo(t), perTeam * 2, 'thigh'), shin: two(() => shinGeo(t), perTeam * 2, 'shin'), torso: two(() => torsoGeo(t), perTeam, 'torso'), arms };
@@ -466,19 +478,20 @@ export class SoldierRenderer {
     const r = this.root, h = s.mount;
     r.position.copy(s.pos);
     r.scale.setScalar(s.elite && s.elite.scale || 1);
-    r.rotation.set(h.pitch * 0.6, h.yaw, h.roll * 0.6);
+    r.rotation.set(h.pitch, h.yaw, h.roll);
     this.hip.position.y = 0.92;
     const run = Math.min(1, Math.abs(h.speed) / 11), bob = Math.sin(h.phase * 2) * 0.05 * run;
     this.thL.rotation.set(1.05 + bob, 0, -0.5); this.thR.rotation.set(1.05 + bob, 0, 0.5);
-    this.shL.rotation.x = -1.15; this.shR.rotation.x = -1.15;
-    const lean = -0.06 - run * 0.16;
-    this.torso.rotation.set(lean + bob, clamp(angleDiff(h.yaw, s.yaw), -2.3, 2.3), 0, 'YXZ');
-    let ap = s.pitch - lean;
+    this.shL.rotation.set(-1.15, 0, 0.3); this.shR.rotation.set(-1.15, 0, -0.3);
+    // Конь клюёт носом или встаёт на дыбы — корпус остаётся почти прямым
+    const lean = -0.06 - run * 0.16 - h.pitch * 0.75;
+    this.torso.rotation.set(lean + bob, clamp(angleDiff(h.yaw, s.yaw), -2.3, 2.3), -h.roll * 0.5, 'YXZ');
+    let ap = s.pitch - lean - h.pitch;
     if (s.reloadT > 0) ap = -0.55;
     if (s.switchT > 0) ap = -0.9;
     if (s.throwT > 0.3) ap = 0.9;
     this.arms.rotation.set(ap, 0, s.reloadT > 0 ? 0.4 : 0);
-    if (s.sabreT > 0) { const k = clamp(1 - s.meleeT / 0.45, 0, 1); this.arms.rotation.set(lerp(1.5, -0.75, k), lerp(-0.7, 0.5, k), 0); }
+    if (s.sabreT > 0) { const k = clamp(1 - s.meleeT / 0.45, 0, 1); this.arms.rotation.set(lerp(1.15, -0.7, k), lerp(-0.6, 0.6, k), 0); }
     this.arms.position.z = 0;
     r.updateMatrixWorld(true);
   }
@@ -488,6 +501,8 @@ export class SoldierRenderer {
     r.position.copy(s.pos);
     r.scale.setScalar(s.elite && s.elite.scale || 1);
     r.rotation.set(0, s.yaw, 0);
+    this.torso.rotation.order = 'XYZ';
+    this.thL.rotation.z = this.thR.rotation.z = this.shL.rotation.z = this.shR.rotation.z = 0;
     const c = s.crouchT;
     const sp = Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 4.5);
     const ph = s.walkPhase;

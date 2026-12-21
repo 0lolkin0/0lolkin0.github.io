@@ -378,6 +378,21 @@ export function addWeaponGeo(b, id, ox, oy, oz, opts = {}) {
   }
 }
 
+// Сабля: рукоять в точке (ox, oy, oz), клинок вперёд с лёгким изгибом; rx поднимает остриё
+const _T = new THREE.Matrix4();
+function addSabre(b, ox, oy, oz, rx = 0, ry = 0) {
+  _T.copy(mat(ox, oy, oz, rx, ry, 0));
+  const A = (geo, color, ...m) => b.add(geo, _P.multiplyMatrices(_T, mat(...m)), color, 0.02);
+  A(profile([[0.075, -0.017], ['q', 0.5, -0.062, 0.88, 0.028], [0.93, 0.055], ['q', 0.5, -0.022, 0.075, 0.015]], 0.007, 0.0025), 0xb9bab6, 0, 0, 0);
+  A(profile([[0.12, 0.0], ['q', 0.46, -0.034, 0.74, 0.012], ['q', 0.46, -0.025, 0.12, 0.007]], 0.0085, 0.001), 0x8d8f8c, 0, 0, 0);
+  A(profile([[-0.075, -0.018], [0.07, -0.016], [0.07, 0.016], [-0.07, 0.014], ['q', -0.095, 0.004, -0.075, -0.018]], 0.03, 0.006), 0x2a1c14, 0, 0, 0);
+  // Чашка и дужка гарды
+  A(lathe([[0, 0], [0.05, 0.004], [0.054, 0.012], [0.05, 0.016], [0, 0.012]], 14), BRASS, 0, -0.012, -0.078, -Math.PI / 2, 0, 0, 0.75, 1, 1.15);
+  A(profile([[0.075, -0.055], ['q', 0.0, -0.085, -0.085, -0.02], [-0.08, -0.008], ['q', 0.0, -0.066, 0.07, -0.042]], 0.012, 0.003), BRASS, 0, 0, 0);
+  A(new THREE.IcosahedronGeometry(0.018, 1), BRASS, 0, 0.0, 0.088);
+}
+const _P = new THREE.Matrix4();
+
 // ---------- Руки ----------
 // Кисть, обхватившая рукоять: ладонь и четыре согнутых пальца вокруг оси хвата
 function hand(b, x, y, z, side, color = SKIN, s = 1) {
@@ -570,6 +585,17 @@ export function shinGeo(team) {
 // Руки с оружием (точка вращения — середина плеч)
 export function armsGeo(team, wid) {
   const T = TEAMS[team], b = new GeoBuilder(), g = GUN[wid], U = T.uniform;
+  if (wid === 'sabre') {
+    // Правая рука с саблей вытянута, левая прижата к поводу
+    limb(b, 0.19, -0.01, 0.02, 0.28, -0.07, -0.2, 0.06, 0.05, U, 12);
+    limb(b, 0.28, -0.07, -0.2, 0.26, -0.01, -0.42, 0.052, 0.043, U, 12);
+    b.sphere(0.042, 0.26, 0, -0.46, SKIN, 0.95, 1.15, 1.2, 1);
+    addSabre(b, 0.26, 0.005, -0.465, 0.75);
+    limb(b, -0.19, -0.01, 0.02, -0.23, -0.24, 0.04, 0.06, 0.05, U, 12);
+    limb(b, -0.23, -0.24, 0.04, -0.09, -0.3, -0.14, 0.052, 0.043, U, 12);
+    b.sphere(0.04, -0.075, -0.305, -0.17, SKIN, 1, 0.9, 1.2, 1);
+    return b.build();
+  }
   const pist = !!g.pistol;
   const G = pist ? [0, -0.1, -0.5] : [0.08, -0.14, -0.2];
   const grip = [G[0] + g.grip[0], G[1] + g.grip[1], G[2] + g.grip[2]];
@@ -588,6 +614,12 @@ export function armsGeo(team, wid) {
 // Руки и оружие для вида от первого лица (координаты камеры: ствол в начале координат)
 export function viewArmsGeo(team, wid, optic) {
   const T = TEAMS[team], b = new GeoBuilder(), g = GUN[wid], U = T.uniform, C = T.uniformDark;
+  if (wid === 'sabre') {
+    addSabre(b, 0, 0, 0, 0.1);
+    sleeve(b, 0.17, -0.3, 0.3, 0.016, -0.026, 0.06, U, C);
+    hand(b, 0, 0.004, 0.01, 1);
+    return b.build();
+  }
   addWeaponGeo(b, wid, 0, 0, 0, { optic });
   const [gx, gy, gz] = g.grip, [fx, fy, fz] = g.fore;
   if (g.pistol) {

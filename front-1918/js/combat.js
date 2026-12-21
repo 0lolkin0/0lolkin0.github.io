@@ -639,7 +639,7 @@ export class Combat {
       d.tick = 1;
       d.n++;
       for (const s of g.soldiers) {
-        if (s.team !== d.team || s.state !== 'alive' || s.vehicle) continue;
+        if (s.team !== d.team || s.state !== 'alive' || s.crew) continue;
         if ((s.pos.x - d.x) ** 2 + (s.pos.z - d.z) ** 2 > 16 || Math.abs(s.pos.y - d.y) > 2.5) continue;
         if (d.type === 'medkit') {
           if (s.hp < s.maxHp) {

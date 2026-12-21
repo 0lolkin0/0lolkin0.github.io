@@ -197,6 +197,15 @@ export class GameAudio {
     if (!own) { const s = this.spatial(x, y, z); if (s.d > 25) return; pan = s.pan; att = 1 / (1 + s.d / 4); }
     this.noiseBurst(this.out(pan), this.t, 0.07, 380 + Math.random() * 200, 0.07 * att * soft, 'lowpass', 1, this.brown);
   }
+  // Копыто: глухой удар о землю
+  hoof(x, y, z, own, k = 1) {
+    if (!this.ctx) return;
+    let pan = 0, att = 0.75;
+    if (!own) { const s = this.spatial(x, y, z); if (s.d > 45) return; pan = s.pan; att = 1 / (1 + s.d / 7); }
+    const dest = this.out(pan);
+    this.tone(dest, this.t, 0.07, 90 + Math.random() * 20, 48, 0.12 * att * k);
+    this.noiseBurst(dest, this.t, 0.06, 400 + Math.random() * 180, 0.085 * att * k, 'lowpass', 1, this.brown);
+  }
   throwSnd() { if (this.ctx) this.noiseBurst(this.master, this.t, 0.18, 900, 0.12, 'bandpass', 1, this.noise, 400); }
   bounce(x, y, z) {
     if (!this.ctx) return;

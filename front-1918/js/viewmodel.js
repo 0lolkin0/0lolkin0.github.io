@@ -6,8 +6,9 @@ import { GUN, viewArmsGeo } from './models.js';
 
 // Как далеко целик от глаза при прицеливании
 const REAR_DIST = { smg: 0.17, semi: 0.15, bolt: 0.17, lmg: 0.09, revolver: 0.42, pistol: 0.42, shotgun: 0.16, auto: 0.15, hmg: 0.1, carbine: 0.17, atr: 0.2, flame: 0.28, belt: 0.1, gl: 0.2 };
+const SABRE = { muzzle: [0, 0, -0.9], H: 0, rearZ: 0 };
 // К этому оружию штык не примкнуть
-const NO_BAYONET = new Set(['lmg', 'hmg', 'atr', 'flame', 'belt', 'gl']);
+const NO_BAYONET = new Set(['lmg', 'hmg', 'atr', 'flame', 'belt', 'gl', 'sabre']);
 
 export class ViewModel {
   constructor(gfx) {
@@ -43,7 +44,7 @@ export class ViewModel {
     const g = new THREE.Group();
     const mesh = new THREE.Mesh(viewArmsGeo(team, wid, optic), this.mat);
     g.add(mesh);
-    const G = GUN[wid];
+    const G = GUN[wid] || SABRE;
     if (!G.pistol && !NO_BAYONET.has(wid)) {
       const bb = new GeoBuilder();
       const mz = G.muzzle;
@@ -84,6 +85,7 @@ export class ViewModel {
     const g = this.cur;
     if (!g) return;
     const wid = g.wid, G = GUN[wid];
+    if (wid === 'sabre') { this.swing(g, p); return; }
     const ads = p.adsT;
     const speed = Math.hypot(p.vel.x, p.vel.z);
     this.bobT += dt * (p.sprinting ? 13 : p.proneT > 0.5 ? 6 : 9) * Math.min(1, speed / 4);
@@ -128,12 +130,21 @@ export class ViewModel {
     this.visible = !(g.optic && ads > 0.85);
     g.visible = this.visible;
   }
+  // Удар саблей: замах из-за правого плеча и рубящий мах вниз налево, затем рука уходит из кадра
+  swing(g, p) {
+    const k = p.meleeT > 0 ? clamp(1 - p.meleeT / 0.45, 0, 1) : 1, e = k * k * (3 - 2 * k);
+    const out = p.meleeT > 0 ? 0 : clamp(1 - p.sabreT / 0.25, 0, 1);
+    g.position.set(lerp(0.34, -0.2, e), lerp(0.06, -0.24, e) - Math.max(0, 1 - k / 0.12) * 0.3 - out * 0.4, -0.5 - Math.sin(e * Math.PI) * 0.16);
+    g.rotation.set(lerp(1.0, -0.42, e), lerp(-0.5, 0.95, e), lerp(-0.35, 0.75, e));
+    g.flash.visible = false;
+    g.visible = this.visible = true;
+  }
   // Точка дула в мире — для трассера
   muzzleWorld(out) {
     const g = this.cur, cam = this.mainCam;
     if (!g || !cam) return out.set(0, 0, 0);
     g.updateMatrixWorld(true);
-    out.set(...GUN[g.wid].muzzle).applyMatrix4(g.matrixWorld);
+    out.set(...(GUN[g.wid] || SABRE).muzzle).applyMatrix4(g.matrixWorld);
     return out.applyMatrix4(cam.matrixWorld);
   }
   render(renderer) {

@@ -1,10 +1,10 @@
 // Офлайн-кэш: игра целиком сохраняется на телефоне после первого запуска
-const VERSION = 'front1918-v8';
+const VERSION = 'front1918-v9';
 const CORE = [
   './', 'index.html', 'manifest.webmanifest',
   'js/main.js', 'js/three.module.min.js', 'js/util.js', 'js/config.js', 'js/maps.js', 'js/world.js', 'js/effects.js',
   'js/audio.js', 'js/soldier.js', 'js/ai.js', 'js/vehicles.js', 'js/combat.js', 'js/viewmodel.js', 'js/input.js', 'js/hud.js',
-  'js/gfx.js', 'js/post.js', 'js/models.js', 'js/icons.js', 'js/lod.js', 'js/modes.js', 'js/elites.js',
+  'js/gfx.js', 'js/post.js', 'js/models.js', 'js/icons.js', 'js/lod.js', 'js/modes.js', 'js/elites.js', 'js/cavalry.js',
   'js/addons/postprocessing/GTAOPass.js', 'js/addons/postprocessing/SMAAPass.js', 'js/addons/shaders/GTAOShader.js',
   'js/addons/shaders/PoissonDenoiseShader.js', 'js/addons/shaders/SMAAShader.js', 'js/addons/math/SimplexNoise.js',
   'fonts/fonts.css', 'fonts/Oswald-cyrillic.woff2', 'fonts/Oswald-latin.woff2', 'fonts/PTSans-cyrillic-400.woff2',

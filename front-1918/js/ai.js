@@ -31,7 +31,7 @@ export class BotBrain {
     this.wantTank = null; this.wantKit = null;
   }
   onSpawn() {
-    this.wantKit = null;
+    this.wantKit = null; this.wantTank = null; this.rideOn = null;
     this.path = null; this.goal = null; this.target = null; this.mode = 'move';
     this.objT = 0; this.reactT = 0; this.reviveT = 0; this.heard = null;
     this.lastX = this.s.pos.x; this.lastZ = this.s.pos.z; this.stuckT = 0;
@@ -56,7 +56,7 @@ export class BotBrain {
     const s = this.s, g = this.g;
     const inp = s.input;
     if (s.state !== 'alive') return;
-    if (s.vehicle) { if (s.vehicle.cfg.static) this.manGun(dt); else this.driveTank(dt); return; }
+    if (s.vehicle) { if (s.mount) this.rideHorse(dt); else if (s.vehicle.cfg.static) this.manGun(dt); else this.driveTank(dt); return; }
     this.thinkT -= dt;
     if (this.thinkT <= 0) { this.thinkT = 0.2 + Math.random() * 0.12; this.think(); }
     this.objT -= dt;
@@ -294,11 +294,11 @@ export class BotBrain {
 
     // Назначенная машина: дойти и сесть
     const tank = this.wantTank;
-    if (tank && (!tank.alive || tank.driver)) this.wantTank = null;
+    if (tank && (!tank.alive || tank.driver || (s.elite && tank.cfg.mount))) this.wantTank = null;
     else if (tank && !best) {
       const d = Math.hypot(tank.pos.x - ex, tank.pos.z - ez);
       if (d < tank.cfg.radius + 2.2) { tank.enter(s); this.path = null; return; }
-      if (this.goalRef !== tank) this.setGoal(tank.pos.x, tank.pos.z, tank);
+      if (this.goalRef !== tank || !this.goal || Math.hypot(this.goal[0] - tank.pos.x, this.goal[1] - tank.pos.z) > 4) this.setGoal(tank.pos.x, tank.pos.z, tank);
       return;
     }
 
@@ -439,7 +439,7 @@ export class BotBrain {
         if (o.team === s.team || o.state !== 'alive') continue;
         // Броневик с одним пулемётом не лезет на бронетехнику
         if (o.inside && !tank.cfg.shell) continue;
-        const tp = o.vehicle ? o.vehicle.pos : o.pos;
+        const tp = o.crew ? o.vehicle.pos : o.pos;
         const d = Math.hypot(tp.x - tank.pos.x, tp.z - tank.pos.z);
         if (d > bd) continue;
         if (!w.los(tank.pos.x, tank.pos.y + 2.4, tank.pos.z, tp.x, tp.y + 1.2, tp.z)) continue;
@@ -488,7 +488,7 @@ export class BotBrain {
     ti.fire = false; ti.mg = false;
     const t = this.target;
     if (t && t.state === 'alive') {
-      const tp = t.vehicle ? t.vehicle.pos : t.pos;
+      const tp = t.crew ? t.vehicle.pos : t.pos;
       const m = tank.muzzle(this._mz || (this._mz = tank.pos.clone()));
       const dx = tp.x - m.x, dz = tp.z - m.z, dy = tp.y + 1 - m.y;
       const dh = Math.hypot(dx, dz);
@@ -500,8 +500,8 @@ export class BotBrain {
       const err = Math.abs(angleDiff(tank.turretYaw, ti.aimYaw));
       if (err < 0.06) {
         // По пехоте экипаж бережёт снаряды и чаще бьёт из пулемёта
-        ti.fire = !!tank.cfg.shell && tank.reload <= 0 && (t.vehicle || (dh > 12 && g.time > (this.shellAt || 0)));
-        if (ti.fire && !t.vehicle) this.shellAt = g.time + rand(5, 11);
+        ti.fire = !!tank.cfg.shell && tank.reload <= 0 && (t.crew || (dh > 12 && g.time > (this.shellAt || 0)));
+        if (ti.fire && !t.crew) this.shellAt = g.time + rand(5, 11);
         ti.mg = dh < (tank.cfg.shell ? 70 : 95) && !t.inside;
       }
     } else {
@@ -511,6 +511,112 @@ export class BotBrain {
     }
     // Вылезти, если танк едва жив
     if (tank.hp < 150 && Math.random() < dt * 0.3) { tank.exit(); this.wantTank = null; this.path = null; this.goal = null; }
+  }
+
+  // ---------- Всадник ----------
+  // Скачет к флагу, по дороге рубит и топчет тех, до кого можно доскакать напрямую; у цели спешивается
+  rideHorse(dt) {
+    const s = this.s, g = this.g, h = s.mount, inp = s.input, hi = h.input;
+    if (this.rideOn !== h) { this.rideOn = h; this.rideT = 0; this.passT = 0; this.backT = 0; this.stuckT = 0; this.goal = null; this.target = null; this.runOk = false; this.wantTank = null; }
+    inp.fire = false; inp.ads = false;
+    if (g.combat.clouds.length && g.combat.gasAt(s.pos.x, s.pos.y + 1, s.pos.z)) { s.gasT += dt; this.maskHold = 2.5; }
+    else { this.maskHold -= dt; if (this.maskHold <= 0) s.gasT = 0; }
+    inp.mask = this.maskHold > 0 && s.gasT > this.maskReact;
+    this.rideT += dt; this.objT -= dt; this.thinkT -= dt; this.passT -= dt; this.backT -= dt;
+    if (this.thinkT <= 0) {
+      this.thinkT = 0.25 + Math.random() * 0.1;
+      if (this.rideThink(h)) return;
+    }
+    const t = this.target && this.target.state === 'alive' ? this.target : null;
+    const dx = t ? t.pos.x - h.pos.x : 0, dz = t ? t.pos.z - h.pos.z : 0, d = t ? Math.hypot(dx, dz) || 1 : 999;
+    let mx = 0, mz = 0, gallop = false;
+    if (this.passT > 0) { mx = h.forwardX; mz = h.forwardZ; gallop = true; } // проскочил мимо — разбежаться и развернуться
+    else if (t && this.runOk) {
+      // Держим врага чуть правее коня, под саблей
+      mx = dx + (dz / d) * 0.6; mz = dz - (dx / d) * 0.6; gallop = d > 4;
+      if (d < 2.4) this.passT = rand(0.9, 1.6);
+    } else if (this.path && this.goal) {
+      while (this.pi < this.path.length && Math.hypot(this.path[this.pi][0] - h.pos.x, this.path[this.pi][1] - h.pos.z) < 3.2) this.pi++;
+      if (this.pi < this.path.length) {
+        mx = this.path[this.pi][0] - h.pos.x; mz = this.path[this.pi][1] - h.pos.z;
+        gallop = Math.hypot(this.goal[0] - h.pos.x, this.goal[1] - h.pos.z) > 14;
+      } else this.objT = Math.min(this.objT, 1);
+    }
+    const ml = Math.hypot(mx, mz);
+    hi.mag = ml > 0 ? 1 : 0; hi.mx = ml > 0 ? mx / ml : 0; hi.mz = ml > 0 ? mz / ml : 0;
+    hi.sprint = gallop; hi.back = this.backT > 0;
+    const moved = Math.hypot(h.pos.x - this.lastX, h.pos.z - this.lastZ);
+    this.lastX = h.pos.x; this.lastZ = h.pos.z;
+    if (hi.mag && moved < 0.7 * dt) this.stuckT += dt; else this.stuckT = Math.max(0, this.stuckT - dt * 0.7);
+    if (this.stuckT > 1.1 && this.backT < -1.5) { this.backT = 0.8; this.runOk = false; }
+    // Прицел: на скаку рука гуляет сильнее
+    let faceYaw = h.yaw, facePitch = 0;
+    if (t) {
+      const conv = Math.exp(-dt / g.diff.converge), fl = g.diff.floor * DEG * (1.8 + Math.abs(h.speed) * 0.2);
+      this.wanderT -= dt;
+      if (!(this.wanderT > 0)) { this.wanderT = rand(0.25, 0.6); this.wy = rand(-1, 1) * fl; this.wp = rand(-1, 1) * fl * 0.7; }
+      this.errYaw = this.wy + (this.errYaw - this.wy) * conv;
+      this.errPitch = this.wp + (this.errPitch - this.wp) * conv;
+      faceYaw = yawTo(dx, dz) + this.errYaw; facePitch = Math.atan2(t.aimY - s.eyeY, d) + this.errPitch;
+      this.reactT -= dt; this.burstPause -= dt;
+      const off = Math.abs(angleDiff(s.yaw, faceYaw));
+      if (d < 3.2) { if (off < 1.3 && s.meleeCd <= 0) inp.melee = true; }
+      else if (this.reactT <= 0 && this.burstPause <= 0 && d < Math.min(60, (PREF_RANGE[s.weapon.id] || 40) * 1.6) && off < 0.05 && Math.hypot(this.errYaw, this.errPitch) < Math.atan2(1.1, d) && s.fireCd <= 0 && s.mag > 0) {
+        inp.fire = true;
+        if (!s.weapon.auto) this.burstPause = rand(0.5, 1.3);
+        else if (++this.burst > 6) { this.burst = 0; this.burstPause = rand(0.4, 0.9); }
+      }
+      if (s.slot === 0 && s.mag === 0 && s.reserve === 0 && s.switchT <= 0) inp.swap = true;
+    }
+    const turn = g.diff.turn * 0.9;
+    s.yaw += clamp(angleDiff(s.yaw, faceYaw), -turn * dt, turn * dt);
+    s.pitch += clamp(facePitch - s.pitch, -turn * 0.6 * dt, turn * 0.6 * dt);
+  }
+  rideThink(h) {
+    const s = this.s, g = this.g, w = g.world, view = 80 * (g.viewK ?? 1), cands = [];
+    for (const o of g.soldiers) {
+      if (o.team === s.team || o.state !== 'alive' || o.inside) continue;
+      const d = Math.hypot(o.pos.x - h.pos.x, o.pos.z - h.pos.z);
+      if (d < view) cands.push([d * (o === this.target ? 0.65 : 1) * (o.prone ? 1.5 : 1), o]);
+    }
+    cands.sort((a, b) => a[0] - b[0]);
+    let best = null;
+    for (let i = 0; i < Math.min(4, cands.length) && !best; i++) {
+      const o = cands[i][1];
+      if (w.los(s.pos.x, s.eyeY, s.pos.z, o.pos.x, o.aimY + 0.1, o.pos.z)) best = o;
+    }
+    if (best !== this.target) {
+      const e = g.diff.aimErr * DEG * 1.5;
+      this.target = best; this.reactT = rand(0.3, 0.7); this.burst = 0;
+      this.errYaw = rand(-e, e); this.errPitch = rand(-e, e) * 0.6;
+    }
+    // Можно ли доскакать до врага напрямую: ни стен, ни домов на пути
+    let td = 99;
+    this.runOk = false;
+    if (best) {
+      const dx = best.pos.x - h.pos.x, dz = best.pos.z - h.pos.z;
+      td = Math.hypot(dx, dz);
+      this.runOk = td < 36 && h.hp > 40 && Math.abs(best.pos.y - h.pos.y) < 2.8;
+      for (let k = 2; k < td && this.runOk; k += 2) if (!w.navFree(h.pos.x + (dx / td) * k, h.pos.z + (dz / td) * k, true)) this.runOk = false;
+    }
+    if (!this.goal || this.objT <= 0) {
+      this.objT = rand(18, 28);
+      let tf = g.assault ? g.assault.rally(s) : null, bv = -Infinity;
+      if (!tf) for (const f of g.activeFlags) {
+        const v = (f.owner !== s.team ? 1 : f.contested ? 0.9 : -0.6) - Math.hypot(f.x - h.pos.x, f.z - h.pos.z) / 350 - (g.assigned(s.team, f) || 0) * 0.05 + Math.random() * 0.5;
+        if (v > bv) { bv = v; tf = f; }
+      }
+      this.flag = tf;
+      const hs = tf ? null : g.hotspot(s.team);
+      this.goal = tf ? w.randomFreePoint(tf.x, tf.z, tf.r * 0.8, true) : w.randomFreePoint(hs[0], hs[1], 10, true);
+      this.path = w.findPath(h.pos.x, h.pos.z, this.goal[0], this.goal[1], true) || [[h.pos.x, h.pos.z], this.goal];
+      this.pi = 1;
+    }
+    const f = this.flag, there = f && f.active && Math.hypot(f.x - h.pos.x, f.z - h.pos.z) < f.r * 0.85 && (f.owner !== s.team || f.contested);
+    if (!((there && (td > 22 || this.rideT > 50)) || (h.hp < 45 && td > 8) || this.stuckT > 3)) return false;
+    h.exit();
+    this.wantTank = null; this.path = null; this.goal = null; this.objT = 0; this.stuckT = 0; this.rideOn = null;
+    return true;
   }
 
   // ---------- Расчёт стационарного орудия ----------
@@ -526,13 +632,13 @@ export class BotBrain {
         if (o.team === s.team || o.state !== 'alive') continue;
         const armor = o.inside;
         if (armor && !cfg.shell) continue;
-        const tp = o.vehicle ? o.vehicle.pos : o.pos;
+        const tp = o.crew ? o.vehicle.pos : o.pos;
         const d = Math.hypot(tp.x - ox, tp.z - oz);
-        if (!o.vehicle && d < 7) close = true;
+        if (!o.crew && d < 7) close = true;
         if (d > range) continue;
         // Пушка — прежде всего по технике
         const sc = d * (armor ? 0.4 : 1) * (o === this.target ? 0.7 : 1);
-        if (sc >= bs || !w.los(ox, oy, oz, tp.x, tp.y + (o.vehicle ? 1.4 : 1), tp.z)) continue;
+        if (sc >= bs || !w.los(ox, oy, oz, tp.x, tp.y + (o.crew ? 1.4 : 1), tp.z)) continue;
         bs = sc; best = o;
       }
       if (best !== this.target) { this.errYaw = rand(-0.09, 0.09); this.reactT = rand(0.35, 0.8); }
@@ -550,7 +656,7 @@ export class BotBrain {
     const t = this.target;
     if (!t || t.state !== 'alive') return;
     // По технике и по чужому орудию пушка бьёт в корпус, по пехоте и расчёту пулемёт — в бойца
-    const hull = t.inside || (t.vehicle && cfg.shell);
+    const hull = t.inside || (t.crew && cfg.shell);
     const tp = hull ? t.vehicle.pos : t.pos;
     const m = gun.muzzle(this._mz || (this._mz = gun.pos.clone()));
     const dx = tp.x - m.x, dz = tp.z - m.z, dh = Math.hypot(dx, dz);

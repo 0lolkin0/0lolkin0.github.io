@@ -89,7 +89,8 @@ canvas#scopeCv { position: fixed; inset: 0; width: 100%; height: 100%; pointer-e
 #capture .bar { height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; margin-top: 4px; overflow: hidden; }
 #capBar { height: 100%; width: 0; }
 #capCount { position: absolute; right: 8px; top: 5px; font-size: 11px; color: var(--muted); }
-#announce { position: absolute; top: 30%; left: 50%; transform: translate(-50%, -10px); font-size: 24px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .3s, transform .3s; white-space: nowrap; }
+#announce { position: absolute; top: 30%; left: 50%; transform: translate(-50%, -10px); font-size: 24px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .3s, transform .3s; white-space: nowrap; text-align: center; }
+body.touch #announce { font-size: 19px; top: 27%; } body.touch #announce small { font-size: 13px; }
 #announce.show { opacity: 1; transform: translate(-50%, 0); }
 #announce small { display: block; margin-top: 4px; font: 400 15px var(--body, sans-serif); text-transform: none; letter-spacing: 0; color: #ece5d1; }
 #hpFill.elite { background: #e0b23c; }
@@ -108,6 +109,8 @@ canvas#scopeCv { position: fixed; inset: 0; width: 100%; height: 100%; pointer-e
 #hpBox .bar { height: 7px; background: rgba(255,255,255,.12); border-radius: 4px; overflow: hidden; margin-top: 2px; }
 #hpFill { height: 100%; background: var(--paper); width: 100%; transition: width .15s; }
 #hpFill.low { background: var(--red); }
+#mountBox { margin-top: 3px; }
+#mountFill { height: 100%; background: #b98a5a; width: 100%; transition: width .15s; }
 #ammoBox { text-align: right; line-height: 1.05; }
 #ammoBox .w { font-size: 11px; color: var(--muted); }
 #ammoBox .n { font-size: 24px; font-weight: 600; }
@@ -117,6 +120,11 @@ canvas#scopeCv { position: fixed; inset: 0; width: 100%; height: 100%; pointer-e
 #ammoBox.tank .eq, #ammoBox.tank .ow { display: none; }
 #btnPause { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); width: 38px; height: 34px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--paper); font: 700 15px var(--display); }
 #btnInteract { position: absolute; right: 250px; bottom: 170px; padding: 10px 16px; border-radius: 22px; border: 2px solid var(--brass); background: rgba(40,34,20,.9); color: var(--brass); font: 600 15px var(--display); text-transform: uppercase; }
+/* На телефоне кнопка действия — снизу по центру, над полосой здоровья: справа она закрывала прицел и противогаз */
+body.touch #btnInteract { right: auto; left: 50%; bottom: 88px; transform: translateX(-50%); font-size: 14px; padding: 9px 15px; }
+/* Лента боя на телефоне — в верхнем углу слева от паузы, чтобы не ложиться на кнопки гранат */
+body.touch #killfeed { top: max(8px, env(safe-area-inset-top)); right: calc(max(10px, env(safe-area-inset-right)) + 48px); font-size: 11px; }
+body.touch .kf:nth-child(n+5) { display: none; }
 body:not(.touch) #btnInteract { right: auto; left: 50%; bottom: 30%; transform: translateX(-50%); font-size: 17px; }
 body:not(.touch) #btnInteract::before { content: "E "; display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 4px; background: var(--brass); color: #1b160d; }
 #reviveBar { position: absolute; left: 50%; top: 62%; width: 160px; height: 8px; transform: translateX(-50%); background: rgba(0,0,0,.5); border-radius: 4px; overflow: hidden; }
@@ -158,10 +166,13 @@ body.left-fire .cbtn.fire2 { display: grid; }
 body.in-tank .cbtn.spot { right: calc(var(--R) + 210px); bottom: 190px; }
 .cbtn.mask { width: 46px; height: 46px; right: calc(var(--R) + 256px); bottom: 174px; }
 body.in-tank .cbtn.mask { display: none; }
+
 .cbtn.mg, .cbtn.exit { display: none; }
 body.in-tank .cbtn.mg { display: grid; width: 66px; height: 66px; right: calc(var(--R) + 120px); bottom: 104px; }
 body.in-tank .cbtn.ads { right: calc(var(--R) + 132px); bottom: 190px; }
 body.in-tank .cbtn.exit { display: grid; width: 54px; height: 54px; right: calc(var(--R) + 6px); bottom: 20px; }
+body.mounted .cbtn.crouch, body.mounted .cbtn.prone, body.mounted .cbtn.mask { display: none; }
+body.mounted .cbtn.exit { display: grid; width: 54px; height: 54px; right: calc(var(--R) + 99px); bottom: 20px; }
 body.in-tank .cbtn.reload, body.in-tank .cbtn.jump, body.in-tank .cbtn.crouch, body.in-tank .cbtn.prone, body.in-tank .cbtn.swap,
 body.in-tank .cbtn.melee, body.in-tank .cbtn.grenade, body.in-tank .cbtn.gadget { display: none; }
 #joy { position: absolute; left: 0; top: 0; width: 0; height: 0; }
@@ -348,9 +359,10 @@ body.ready #loading { display: none; }
   <div id="mapHint">карта</div>
   <div id="pcKeys" class="pckeys" hidden><kbd>WASD</kbd> ход · <kbd>Shift</kbd> бег · <kbd>ПКМ</kbd> прицел · <kbd>C</kbd> присесть · <kbd>Alt</kbd> лечь · <kbd>Q</kbd> пометить врага · <kbd>T</kbd> противогаз · <kbd>E</kbd> сесть в технику · <kbd>1</kbd>/<kbd>2</kbd> оружие · <kbd>M</kbd> карта · <kbd>H</kbd> ещё<span class="more"><br><kbd>R</kbd> перезарядка · <kbd>Пробел</kbd> прыжок · <kbd>G</kbd> граната · <kbd>F</kbd> снаряжение · <kbd>V</kbd> штык · <kbd>E</kbd> действие · <kbd>Tab</kbd> счёт · <kbd>Shift</kbd> в оптике — задержать дыхание</span></div>
   <div id="pcKeysTank" class="pckeys" hidden><b>Вы в технике.</b> <kbd>W</kbd>/<kbd>S</kbd> газ и задний ход · <kbd>A</kbd>/<kbd>D</kbd> поворот · мышь — башня · <kbd>ЛКМ</kbd> орудие · <kbd>Пробел</kbd>/<kbd>F</kbd> пулемёт · <kbd>ПКМ</kbd> прицел наводчика · <kbd>Q</kbd> пометить · <kbd>E</kbd> или <kbd>X</kbd> — выйти</div>
+  <div id="pcKeysHorse" class="pckeys" hidden><b>Вы верхом.</b> <kbd>W</kbd> рысь · <kbd>Shift</kbd> галоп · мышь — куда скакать · <kbd>A</kbd>/<kbd>D</kbd> в сторону · <kbd>Пробел</kbd> прыжок · <kbd>V</kbd> сабля · <kbd>ЛКМ</kbd> огонь (конь держит курс) · <kbd>E</kbd> — спешиться</div>
   <div id="killfeed"></div>
   <div id="status">
-    <div id="hpBox"><div class="lab"><span>Здоровье</span><span id="hpNum">100</span></div><div class="bar"><div id="hpFill"></div></div></div>
+    <div id="hpBox"><div class="lab"><span>Здоровье</span><span id="hpNum">100</span></div><div class="bar"><div id="hpFill"></div></div><div id="mountBox" hidden><div class="lab"><span>Конь</span><span id="mountNum">100%</span></div><div class="bar"><div id="mountFill"></div></div></div></div>
     <div id="ammoBox"><div class="w" id="wname"></div><div class="n"><span id="mag">0</span> <small id="reserve"></small></div><div class="ow" id="otherW"></div><div class="eq"><span id="nades"></span> · <span id="gadget"></span></div></div>
   </div>
   <div id="reviveBar" hidden><i></i></div>

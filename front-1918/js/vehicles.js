@@ -540,7 +540,7 @@ export class Tank {
     if (Math.abs(this.speed) > 1.5) {
       const r2 = (cfg.radius + 0.25) ** 2;
       for (const s of g.soldiers) {
-        if (s.state === 'dead' || s.vehicle) continue;
+        if (s.state === 'dead' || s.crew) continue;
         const dx = s.pos.x - p.x, dz = s.pos.z - p.z;
         if (dx * dx + dz * dz > r2 || Math.abs(s.pos.y - p.y) > 2) continue;
         if (s.team !== this.team) g.combat.damage(s, 200, this.driver, 'crush', false, dx, dz, true);
@@ -739,7 +739,7 @@ export class Airship {
       const gx = this.pos.x + lx * c + lz * s, gy = this.pos.y + ly, gz = this.pos.z - lx * s + lz * c;
       let tgt = null, td = 115;
       for (const so of g.soldiers) {
-        if (so.team === this.team || so.state !== 'alive' || so.vehicle) continue;
+        if (so.team === this.team || so.state !== 'alive' || so.crew) continue;
         const d = Math.hypot(so.pos.x - gx, so.pos.y - gy, so.pos.z - gz);
         if (d < td) { td = d; tgt = so; }
       }

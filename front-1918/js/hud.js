@@ -192,7 +192,10 @@ export class Hud {
     $('hpFill').style.width = clamp(hpk, 0, 1) * 100 + '%';
     $('hpFill').className = hpk < 0.35 ? 'low' : p.elite ? 'elite' : '';
     this.set('hpNum', Math.ceil(Math.max(0, p.hp)));
-    if (p.vehicle) {
+    const h = p.mount;
+    if (this.mnt !== !!h) { this.mnt = !!h; $('mountBox').hidden = !h; }
+    if (h) { $('mountFill').style.width = clamp(h.hp / h.maxHp, 0, 1) * 100 + '%'; this.set('mountNum', Math.ceil(h.hp / h.maxHp * 100) + '%'); }
+    if (p.crew) {
       const v = p.vehicle;
       this.set('wname', v.cfg.name + (v.cfg.static ? ' · цела на ' : ' · броня ') + Math.ceil(v.hp / v.maxHp * 100) + '%');
       this.set('mag', v.cfg.shell && v.reload > 0 ? '…' : '●');
@@ -272,7 +275,7 @@ export class Hud {
     c.globalAlpha = 1;
     // Солдаты
     for (const s of g.soldiers) {
-      if (s === p || s.state === 'dead' || s.vehicle) continue;
+      if (s === p || s.state === 'dead' || s.crew) continue;
       const d = s.pos.distanceTo(cam);
       const friend = s.team === p.team;
       if (friend) {
@@ -309,7 +312,7 @@ export class Hud {
       const friend = v.team === p.team;
       // Свободное орудие у флага: подпись видна вблизи любой стороне
       if (v.team < 0) {
-        if (d > 45 || p.vehicle) continue;
+        if (d > 45 || p.crew) continue;
         const pt = this.project(v.pos.x, v.pos.y + v.cfg.hitY * 2 + 0.7, v.pos.z);
         if (!pt) continue;
         c.fillStyle = 'rgba(255,255,255,0.85)';
@@ -340,6 +343,16 @@ export class Hud {
       this.kitMark(c, pt[0], pt[1], 6 * D);
       if (d < 45) { c.font = `600 ${10.5 * D}px Oswald, sans-serif`; c.fillStyle = '#ffe08a'; c.fillText(k.kit.name + ' · ' + Math.round(d) + ' м', pt[0], pt[1] - 13 * D); }
     }
+    // Свободные кони
+    if (!p.vehicle && !p.elite && p.state === 'alive') for (const h of g.horses) {
+      if (!h.alive || h.driver || (h.team >= 0 && h.team !== p.team)) continue;
+      const d = h.pos.distanceTo(cam);
+      if (d > 60 || d < 2) continue;
+      const pt = this.project(h.pos.x, h.pos.y + 2.5, h.pos.z);
+      if (!pt) continue;
+      this.shoe(c, pt[0], pt[1], 5.5 * D, h.team < 0 ? '#f2ecd8' : COL.friend);
+      if (d < 35) { c.font = `600 ${10.5 * D}px Oswald, sans-serif`; c.fillStyle = '#e8e2d0'; c.fillText('Конь · ' + Math.round(d) + ' м', pt[0], pt[1] - 14 * D); }
+    }
     // Свои ящики
     c.font = `700 ${12 * D}px sans-serif`;
     for (const d of g.combat.deployables) {
@@ -352,7 +365,7 @@ export class Hud {
       c.fillText(d.type === 'medkit' ? '✚' : '▣', pt[0], pt[1]);
     }
     // Гранаты рядом
-    if (p.state === 'alive' && !p.vehicle) {
+    if (p.state === 'alive' && !p.crew) {
       for (const pr of g.combat.projectiles) {
         if (pr.type !== 'frag') continue;
         const dx = pr.pos.x - p.pos.x, dz = pr.pos.z - p.pos.z;
@@ -368,7 +381,7 @@ export class Hud {
     }
     // Прицел
     const cx = W / 2, cy = H / 2;
-    if (p.state === 'alive' && !p.vehicle) {
+    if (p.state === 'alive' && !p.crew) {
       const ads = p.adsT;
       if (ads < 0.6 && p.switchT <= 0) {
         const sp = p.spread();
@@ -384,7 +397,7 @@ export class Hud {
         c.globalAlpha = 1;
       }
       if (ads < 0.5) { c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(cx - 1.2 * D, cy - 1.2 * D, 2.4 * D, 2.4 * D); }
-    } else if (p.vehicle && (!g.tankZoom || p.vehicle.cfg.static)) {
+    } else if (p.crew && (!g.tankZoom || p.vehicle.cfg.static)) {
       // Прицел танка: перекрестье с разрывом, дальность до точки прицеливания
       c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 2 * D;
       c.beginPath();
@@ -433,6 +446,15 @@ export class Hud {
       c.stroke();
     }
   }
+  // Подкова — свободный конь
+  shoe(c, x, y, a, color) {
+    c.lineCap = 'round';
+    for (const [w, col] of [[a * 0.95, 'rgba(20,14,8,0.85)'], [a * 0.5, color]]) {
+      c.lineWidth = w; c.strokeStyle = col;
+      c.beginPath(); c.arc(x, y - a * 0.1, a * 0.85, Math.PI * 0.72, Math.PI * 2.28); c.stroke();
+    }
+    c.lineCap = 'butt';
+  }
   kitMark(c, x, y, a) {
     c.beginPath(); c.moveTo(x, y - a); c.lineTo(x + a * 0.8, y); c.lineTo(x, y + a); c.lineTo(x - a * 0.8, y); c.closePath();
     c.fillStyle = '#ffd45c'; c.fill();
@@ -476,7 +498,7 @@ export class Hud {
     }
     // Солдаты
     for (const s of g.soldiers) {
-      if (s === p || s.state === 'dead' || s.vehicle) continue;
+      if (s === p || s.state === 'dead' || s.crew) continue;
       const friend = s.team === p.team;
       if (!friend && s.spottedUntil < g.time) continue;
       const pt = toS(s.pos.x, s.pos.z);
@@ -489,6 +511,7 @@ export class Hud {
       const friend = v.team === p.team;
       if (!friend && v.team >= 0 && v.kind === 'tank' && !(v.spottedUntil > g.time || (v.driver && v.driver.spottedUntil > g.time))) continue;
       const pt = toS(v.pos.x, v.pos.z);
+      if (v.kind === 'horse') { if (!v.driver && (friend || v.team < 0) && inside(pt)) this.shoe(c, pt[0], pt[1], S * 0.026, v.team < 0 ? '#f2ecd8' : COL.friend); continue; }
       if (!inside(pt) && v.kind !== 'airship') continue;
       c.fillStyle = v.team < 0 ? 'rgba(255,255,255,0.75)' : friend ? COL.friend : COL.enemy;
       const r = v.kind === 'airship' ? S * 0.06 : v.cfg && v.cfg.static ? S * 0.024 : S * 0.04;
@@ -611,6 +634,7 @@ export class Hud {
       const friend = v.team === p.team;
       if (!friend && v.team >= 0 && v.kind === 'tank' && !(v.spottedUntil > g.time || (v.driver && v.driver.spottedUntil > g.time))) continue;
       const [x, y] = toS(v.pos.x, v.pos.z);
+      if (v.kind === 'horse') { if (!v.driver && (friend || v.team < 0)) this.shoe(c, x, y, 5, v.team < 0 ? '#f2ecd8' : COL.friend); continue; }
       c.fillStyle = v.team < 0 ? 'rgba(255,255,255,0.8)' : friend ? COL.friend : COL.enemy;
       const rr = v.kind === 'airship' ? 10 : v.cfg && v.cfg.static ? 4 : 6;
       c.fillRect(x - rr, y - rr * 0.6, rr * 2, rr * 1.2);
