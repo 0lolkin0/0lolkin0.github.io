@@ -269,6 +269,21 @@ body.touch #moveHint { display: block; }
 #rotate p { font-size: 20px; margin: 0; text-transform: uppercase; }
 #loading { position: fixed; inset: 0; z-index: 30; background: #17140f; display: flex; align-items: center; justify-content: center; font: 600 22px var(--display); letter-spacing: .1em; text-transform: uppercase; }
 body.ready #loading { display: none; }
+/* Экран загрузки карты: название места, режим, совет. Полоска движется только transform — не замирает, пока строится карта */
+#loadScr { position: fixed; inset: 0; z-index: 12; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: max(24px, env(safe-area-inset-top)) max(30px, env(safe-area-inset-right)) max(30px, env(safe-area-inset-bottom)) max(30px, env(safe-area-inset-left)); overflow: hidden; background: #1b1711; }
+#loadScr::before { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 90% at 78% 8%, var(--glow, #a5854f) 0%, transparent 46%), linear-gradient(180deg, var(--sky, #57503f) 0%, var(--land, #2c261b) 58%, #14110c 100%); }
+#loadScr::after { content: ""; position: absolute; inset: 42% 0 0 0; background: linear-gradient(180deg, transparent, rgba(12,10,7,.92) 55%); }
+#loadScr[data-theme="winter"] { --glow: #dfe8f0; --sky: #8293a4; --land: #45505a; }
+#loadScr[data-theme="forest"] { --glow: #f0c27a; --sky: #6d6a48; --land: #2b331f; }
+#loadScr[data-theme="desert"] { --glow: #ffdf9e; --sky: #a98c5c; --land: #5a4427; }
+#loadScr > * { position: relative; z-index: 1; margin: 0; }
+#loadMode { font: 500 14px var(--display); color: var(--brass); text-transform: uppercase; letter-spacing: .14em; }
+#loadName { font: 700 clamp(38px, 8vw, 84px)/0.95 var(--display); text-transform: uppercase; letter-spacing: .01em; }
+#loadDesc { max-width: 60ch; color: var(--paper); font-size: 15px; line-height: 1.4; }
+#loadTip { max-width: 64ch; color: var(--muted); font-size: 14px; line-height: 1.4; margin-top: 10px; padding-left: 12px; border-left: 2px solid var(--brass); }
+#loadBar { height: 3px; background: rgba(236,229,209,.16); margin-top: 14px; overflow: hidden; border-radius: 2px; }
+#loadBar i { display: block; width: 34%; height: 100%; background: var(--brass); animation: loadrun 1.3s infinite ease-in-out; }
+@keyframes loadrun { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 #fatal { position: fixed; inset: 0; z-index: 40; background: #17140f; padding: 20px; overflow: auto; }
 #fatal pre { white-space: pre-wrap; font-size: 12px; color: #ff9a8a; }
 
@@ -502,6 +517,7 @@ body.ready #loading { display: none; }
 
 <div id="fps" hidden></div>
 <div id="rotate" hidden><div class="ph"></div><p>Поверните телефон горизонтально</p></div>
+<div id="loadScr" hidden><p id="loadMode"></p><h1 id="loadName"></h1><p id="loadDesc"></p><p id="loadTip"></p><div id="loadBar"><i></i></div></div>
 <div id="loading">Загрузка…</div>
 <div id="fatal" hidden><h2>Не удалось запустить игру</h2><p>Похоже, браузер не поддерживает WebGL. Попробуйте Chrome или Safari последней версии.</p><pre></pre></div>
 <script type="importmap">{ "imports": { "three": "./js/three.module.min.js" } }</script>

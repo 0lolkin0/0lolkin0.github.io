@@ -45,7 +45,7 @@ function wireLine(z, ranges) {
 
 export const MAPS = {
   field: {
-    id: 'field', name: 'Изрытое поле', theme: 'autumn',
+    id: 'field', name: 'Изрытое поле', theme: 'autumn', place: 'Западный фронт, осень 1918',
     desc: 'Изрытая воронками долина между двумя линиями окопов. В центре — разрушенная деревня с церковью.',
     noiseAmp: 3.2,
     hills: [
@@ -156,7 +156,7 @@ export const MAPS = {
   },
 
   winter: {
-    id: 'winter', name: 'Зимний перевал', theme: 'winter',
+    id: 'winter', name: 'Зимний перевал', theme: 'winter', place: 'Горный фронт, зима 1917',
     desc: 'Заснеженный перевал в горах: лесопилка, старая каменная крепость на холме и хутор в ельнике.',
     noiseAmp: 4.5,
     hills: [
@@ -230,7 +230,7 @@ export const MAPS = {
   },
 
   forest: {
-    id: 'forest', name: 'Туманный лес', theme: 'forest',
+    id: 'forest', name: 'Туманный лес', theme: 'forest', place: 'Приграничье, рассвет, сентябрь 1918',
     desc: 'Рассвет в старом лесу: охотничий дом, лагерь, вышка на перекрёстке и укреплённая высота в центре.',
     noiseAmp: 3.6, mud: 0.35,
     hills: [

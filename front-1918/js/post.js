@@ -406,6 +406,24 @@ export class Post {
     this.prevFov = 0;
     this.setSize(renderer);
   }
+  // Собрать все шейдеры эффектов заранее. Последний проход рисует на экран — у него свой вариант шейдера
+  compile() {
+    const r = this.r, jobs = [], last = this.passes[this.passes.length - 1];
+    const inner = new THREE.Scene(), final = new THREE.Scene(), seen = new Set(), geo = new THREE.PlaneGeometry(2, 2);
+    const grab = (o, scene, deep) => {
+      for (const k in o) {
+        const v = o[k];
+        if (!v || typeof v !== 'object' || seen.has(v)) continue;
+        if (v.isMaterial) { seen.add(v); const m = new THREE.Mesh(geo, v); m.frustumCulled = false; scene.add(m); }
+        else if (deep && (Array.isArray(v) || k === 'fsQuad' || k === '_mesh')) grab(v, scene, deep - 1);
+      }
+    };
+    for (const p of this.passes) grab(p, p === last ? final : inner, 2);
+    grab({ over: this.over }, inner, 0);
+    r.setRenderTarget(this.a); jobs.push(r.compileAsync(inner, this.camera));
+    r.setRenderTarget(null); jobs.push(r.compileAsync(final, this.camera));
+    return jobs;
+  }
   // Погода меняется по ходу боя: fog — множитель густоты тумана, sun — яркости солнца, wet — мокрой земли
   setWeather(fog, sun, wet) {
     const env = this.env;

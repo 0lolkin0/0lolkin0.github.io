@@ -15,10 +15,11 @@ import { Gfx, makeSky, Grass } from './gfx.js';
 import { Post, GFX_PRESETS, GFX_KEYS, SHADOW_LEVELS, GRASS_LEVELS, TONE, needsPost, LAYER_NO_GBUFFER, LAYER_FOLIAGE } from './post.js';
 import { View } from './lod.js';
 import { ICONS } from './icons.js';
-import { TEAMS, CLASSES, CLASS_BY_ID, DIFFICULTY, NAMES, SQUAD_NAMES, SCORE, DEFAULT_SETTINGS, MATCH_LENGTH, rankFor, WEAPONS, GADGETS, SIGHTS, GRENADE_TYPES } from './config.js';
+import { TEAMS, CLASSES, CLASS_BY_ID, DIFFICULTY, NAMES, SQUAD_NAMES, SCORE, DEFAULT_SETTINGS, MATCH_LENGTH, rankFor, WEAPONS, GADGETS, SIGHTS, GRENADE_TYPES, MODE_NAMES, TIPS } from './config.js';
 import { clamp, lerp, angleDiff, yawTo, DEG, TAU, rand, pick, dirFromYawPitch, fmtTime, smoothstep } from './util.js';
 
 const $ = (id) => document.getElementById(id);
+const nextFrame = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
 const SAVE_KEY = 'front1918-save';
 const params = new URLSearchParams(location.search);
 const AUTOPLAY = params.has('autoplay');
@@ -87,6 +88,7 @@ class Game {
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'play') this.pause(true); });
     this.resize();
     this.prepareWorld(MAPS[this.settings.map]);
+    this.warmUp();
     this.renderMenu();
     this.last = performance.now();
     requestAnimationFrame((t) => this.loop(t));
@@ -115,7 +117,7 @@ class Game {
       const p = this.touch ? 'medium' : this.discreteGpu ? 'ultra' : 'high';
       g = { preset: p, ...GFX_PRESETS[p] };
     }
-    for (const k of GFX_KEYS) if (g[k] === undefined) g[k] = GFX_PRESETS.high[k];
+    for (const k of GFX_KEYS) if (g[k] === undefined) g[k] = (GFX_PRESETS[g.preset] || GFX_PRESETS.high)[k];
     st.gfx = g;
   }
   // Масштаб разрешения: 100% — родное разрешение экрана, больше — суперсэмплинг, «Авто» — подстраивается под FPS
@@ -269,7 +271,10 @@ class Game {
 
   // ---------- Мир ----------
   prepareWorld(def) {
-    if (this.world && this.world.def === def) return;
+    // Карту, побывавшую в бою (воронки, руины, поваленные деревья), строим заново
+    if (this.world && this.world.def === def && !this.worldUsed) return;
+    this.worldUsed = false;
+    this.freeWorld();
     this.wx = null;
     const scene = (this.scene = new THREE.Scene());
     const T = THEMES[def.theme];
@@ -334,6 +339,30 @@ class Game {
     this.flags = [];
     this.applyQuality();
   }
+  // Память видеокарты от прошлой карты освобождаем сразу, не дожидаясь сборщика мусора (важно на телефонах)
+  freeWorld() {
+    if (!this.scene) return;
+    this.scene.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.isInstancedMesh) o.dispose();
+    });
+    if (this.sun && this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+  }
+  // Шейдеры собираем заранее и все сразу: видеодрайвер делает это в несколько потоков, а меню и экран загрузки не замирают.
+  // Пока не готово, сцену не рисуем — иначе первый кадр ждал бы каждый шейдер по очереди
+  warmUp() {
+    const run = (this.warmRun = (this.warmRun || 0) + 1);
+    const r = this.renderer, jobs = [];
+    this.warm = false;
+    try {
+      r.setRenderTarget(this.post ? this.post.ms : null);
+      jobs.push(r.compileAsync(this.scene, this.camera), r.compileAsync(this.viewmodel.scene, this.viewmodel.camera));
+      if (this.post) jobs.push(...this.post.compile());
+    } catch (e) { console.warn('compile', e); }
+    r.setRenderTarget(null);
+    const limit = new Promise((ok) => setTimeout(ok, 15000));
+    return (this.ready = Promise.race([Promise.all(jobs), limit]).catch(() => {}).then(() => { if (run === this.warmRun) this.warm = true; }));
+  }
   makeCloth(x, y, z, w = 1.9, h = 1.15) {
     const geo = new THREE.PlaneGeometry(w, h, 8, 3);
     geo.translate(w / 2, 0, 0);
@@ -372,13 +401,39 @@ class Game {
   }
 
   // ---------- Матч ----------
-  startMatch() {
+  async startMatch() {
+    if (this.starting) return;
+    this.starting = true;
     const st = this.settings;
     document.body.classList.remove('ended', 'downed');
     this.audio.init();
     this.goFullscreen();
     const def = MAPS[st.map];
+    const t0 = performance.now();
+    this.showLoading(def, st.mode);
+    await nextFrame();
+    const fresh = this.world.def !== def || this.worldUsed;
     this.prepareWorld(def);
+    if (fresh) this.warmUp();
+    await this.ready;
+    // Экран загрузки не должен мелькнуть — даём прочитать совет
+    if (!AUTOPLAY) await new Promise((ok) => setTimeout(ok, Math.max(0, 1200 - (performance.now() - t0))));
+    this.starting = false;
+    this.beginMatch(def);
+    $('loadScr').hidden = true;
+  }
+  showLoading(def, mode) {
+    const el = $('loadScr');
+    $('loadName').textContent = def.name;
+    $('loadMode').textContent = MODE_NAMES[mode] + (def.place ? ' · ' + def.place : '');
+    $('loadDesc').textContent = def.desc;
+    $('loadTip').textContent = pick(this.touch ? TIPS.filter((t) => !t.pc) : TIPS).text;
+    el.dataset.theme = def.theme;
+    el.hidden = false;
+  }
+  beginMatch(def) {
+    const st = this.settings;
+    this.worldUsed = true;
     this.clearMatch();
     this.diff = DIFFICULTY[st.difficulty] || DIFFICULTY[1];
     this.playerAggro = [1.25, 1.12, 1.0][st.difficulty] || 1;
@@ -618,7 +673,7 @@ class Game {
     $('dTk1').textContent = Math.max(0, Math.ceil(this.teams[1 - my].tickets));
     $('dTeam0').textContent = TEAMS[my].name;
     $('dTeam1').textContent = TEAMS[1 - my].name;
-    $('dMode').textContent = (this.mode === 'tdm' ? 'Схватка' : 'Захват') + ' · ' + this.world.def.name + ' · ' + fmtTime(this.timeLeft);
+    $('dMode').textContent = MODE_NAMES[this.mode] + ' · ' + this.world.def.name + ' · ' + fmtTime(this.timeLeft);
   }
   deployXform() {
     const cv = $('deployMap');
@@ -1547,6 +1602,7 @@ class Game {
     const rawDt = Math.min(1, (now - this.last) / 1000);
     let dt = Math.min(0.05, rawDt);
     this.last = now;
+    if (!this.warm && (this.state === 'menu' || this.state === 'pause')) return;
     if (this.state === 'menu') {
       this.updateCamera(dt);
       this.effects.update(dt, this.camera.position);
@@ -1665,14 +1721,14 @@ class Game {
           this.audio.init(); this.audio.ui();
           st[key] = val;
           this.persist();
-          if (key === 'map') this.prepareWorld(MAPS[val]);
+          if (key === 'map') { clearTimeout(this.mapT0); this.mapT0 = setTimeout(() => { if (this.state === 'menu' && !this.starting) { this.prepareWorld(MAPS[this.settings.map]); this.warmUp(); } }, 60); }
           this.renderMenu();
         };
         box.appendChild(b);
       }
     };
     seg('optMap', MAP_LIST.map((m) => [m.id, m.name]), 'map');
-    seg('optMode', [['conquest', 'Захват'], ['tdm', 'Схватка']], 'mode');
+    seg('optMode', Object.entries(MODE_NAMES), 'mode');
     seg('optTeam', [[0, TEAMS[0].name], [1, TEAMS[1].name]], 'team');
     seg('optBots', [[6, '6×6'], [10, '10×10'], [12, '12×12'], [16, '16×16']], 'bots');
     seg('optDiff', DIFFICULTY.map((d) => [d.id, d.name]), 'difficulty');
@@ -1743,7 +1799,7 @@ class Game {
           g.sharpen = v; g.preset = 'custom';
           if (el.nextElementSibling) el.nextElementSibling.textContent = v;
           if (this.post) this.post.grade.uniforms.uSharp.value = v;
-          if (!live) { this.persist(); if (!this.post && v > 0) this.applyQuality(); }
+          if (!live) { this.persist(); if (!this.post && v > 0) { this.applyQuality(); this.warmUp(); } }
           return;
         }
         if (k === 'preset') { if (v !== 'custom') Object.assign(g, GFX_PRESETS[v]); g.preset = v; }
@@ -1752,6 +1808,7 @@ class Game {
         this.persist();
         this.drs = 1;
         this.applyQuality();
+        this.warmUp();
         this.renderSettings();
       };
       if (el.type === 'range') { el.oninput = () => apply(true); el.onchange = () => apply(false); } else el.onchange = () => apply(false);
