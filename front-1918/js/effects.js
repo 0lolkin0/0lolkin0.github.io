@@ -487,6 +487,23 @@ export class Effects {
   fire(x, y, z, s = 1) {
     this.add.spawn(x + rand(-0.5, 0.5) * s, y, z + rand(-0.5, 0.5) * s, rand(-0.3, 0.3), rand(1.5, 3), rand(-0.3, 0.3), rand(0.6, 1.2) * s, 0.5, rand(0.3, 0.6), Math.random() < 0.5 ? C.fire1 : C.fire2, 0.8, -1, 0.5);
   }
+  // Струя огнемёта: языки пламени летят вдоль линии огня, раздуваются и поднимаются, на излёте — чёрный дым
+  jet(x, y, z, dx, dy, dz, len) {
+    const V = 24, life = Math.max(0.12, len / V);
+    for (let i = 0; i < 6; i++) {
+      const o = i / 6 * 2 * Math.min(1, len / 4), k = 0.05 * V;
+      this.add.spawn(x + dx * o, y + dy * o, z + dz * o, dx * V + rand(-k, k), dy * V + rand(-k, k) * 0.6, dz * V + rand(-k, k),
+        rand(0.2, 0.32), rand(5, 8), life * rand(0.85, 1.15), i % 3 ? C.fire2 : C.fire1, 0.9, -1.5, 0.25);
+    }
+    // Сплошное тело струи: чем дальше от сопла, тем шире
+    for (let i = 0; i < 11; i++) {
+      const o = Math.pow(Math.random(), 2.1) * len * 0.85, r = 0.02 + o * 0.035, sz = 0.2 + o * 0.13;
+      this.add.spawn(x + dx * o + rand(-r, r), y + dy * o + rand(-r, r), z + dz * o + rand(-r, r), dx * (3 + o), dy * (3 + o) + 0.5, dz * (3 + o),
+        sz * rand(0.8, 1.25), 0.8, rand(0.13, 0.24), i % 2 ? C.fire1 : C.fire2, 0.95, -1.5, 0.5);
+    }
+    if (Math.random() < 0.55) this.normal.spawn(x + dx * len * 0.85, y + dy * len * 0.85 + 0.5, z + dz * len * 0.85, dx * 2 + rand(-0.6, 0.6), rand(1.4, 2.6), dz * 2 + rand(-0.6, 0.6), rand(0.8, 1.4), 2.2, rand(1.4, 2.4), C.smoke, 0.4, -0.25, 0.6);
+    if (len < 13) this.fire(x + dx * len, y + dy * len, z + dz * len, 1.1);
+  }
   flareGlow(x, y, z) {
     this.add.spawn(x, y, z, 0, 0, 0, 1.4, 0.2, 0.08, C.flare, 1, 0, 0);
     this.add.spawn(x, y, z, 0, 0, 0, 0.5, 0, 0.08, C.flareCore, 1, 0, 0);

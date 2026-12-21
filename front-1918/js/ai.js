@@ -2,7 +2,7 @@
 import { clamp, lerp, angleDiff, yawTo, rand, pick, DEG, TAU } from './util.js';
 import { GRENADE } from './config.js';
 
-const PREF_RANGE = { smg: 28, semi: 60, lmg: 55, bolt: 110, revolver: 18, pistol: 18, shotgun: 13, auto: 45, hmg: 62, carbine: 80, atr: 110 };
+const PREF_RANGE = { smg: 28, semi: 60, lmg: 55, bolt: 110, revolver: 18, pistol: 18, shotgun: 13, auto: 45, hmg: 62, carbine: 80, atr: 110, flame: 9, belt: 50, gl: 38 };
 
 export class BotBrain {
   constructor(soldier, game) {
@@ -28,9 +28,10 @@ export class BotBrain {
     this.personality = Math.random();
     this.dashT = rand(2, 4.5);
     this.wanderT = 0; this.wy = 0; this.wp = 0;
-    this.wantTank = null;
+    this.wantTank = null; this.wantKit = null;
   }
   onSpawn() {
+    this.wantKit = null;
     this.path = null; this.goal = null; this.target = null; this.mode = 'move';
     this.objT = 0; this.reactT = 0; this.reviveT = 0; this.heard = null;
     this.lastX = this.s.pos.x; this.lastZ = this.s.pos.z; this.stuckT = 0;
@@ -87,11 +88,15 @@ export class BotBrain {
 
     if (t && t.state === 'alive') {
       const ey = s.eyeY;
-      const ax = t.pos.x, ay = t.aimY, az = t.pos.z;
+      // Из гранатомёта целятся под ноги и с поправкой на дугу
+      const pj = s.weapon.proj, gl = pj && !t.kind;
+      let ax = t.pos.x, ay = gl ? t.pos.y + 0.25 : t.aimY, az = t.pos.z;
+      // Граната летит медленно — упреждение на бегущего
+      if (gl && t.vel) { const lead = Math.hypot(ax - s.pos.x, az - s.pos.z) / pj.speed; ax += t.vel.x * lead; az += t.vel.z * lead; }
       const dx = ax - s.pos.x, dy = ay - ey, dz = az - s.pos.z;
       const dh = Math.hypot(dx, dz), dist = Math.hypot(dh, dy);
       const wantYaw = yawTo(dx, dz) + this.errYaw;
-      const wantPitch = Math.atan2(dy, dh) + this.errPitch;
+      const wantPitch = Math.atan2(dy, dh) + this.errPitch + (s.weapon.proj ? 0.5 * Math.asin(clamp((13 * dh) / s.weapon.proj.speed ** 2, 0, 1)) : 0);
       faceYaw = wantYaw; facePitch = wantPitch;
       // Ошибка прицела сходится к небольшому «дрожанию», которое никогда не исчезает совсем
       const conv = Math.exp(-dt / g.diff.converge);
@@ -102,7 +107,7 @@ export class BotBrain {
       this.errPitch = this.wp + (this.errPitch - this.wp) * conv;
       this.reactT -= dt;
       const wid = s.weapon.id, pref = PREF_RANGE[wid] || 50;
-      const closeW = wid === 'smg' || wid === 'shotgun', sniperW = !!s.weapon.sniper;
+      const flameW = wid === 'flame', closeW = wid === 'smg' || wid === 'shotgun' || flameW, sniperW = !!s.weapon.sniper;
       // Решения в бою: держать дистанцию, стрейф, присесть
       this.strafeT -= dt;
       if (this.strafeT <= 0) { this.strafeT = rand(0.5, 1.5); this.strafe = Math.random() < 0.35 ? 0 : (Math.random() < 0.5 ? -1 : 1); this.crouchHold = Math.random() < 0.4 ? rand(0.8, 2) : 0; }
@@ -113,6 +118,11 @@ export class BotBrain {
       if (this.mode === 'revive' && next) {
         // к раненому товарищу, отстреливаясь на ходу
         this.advancing = true;
+      } else if (flameW && dist > 13) {
+        // Огнемёту нечего делать вдали — вперёд, к цели
+        this.advancing = true;
+        this.chaseT = (this.chaseT || 0) - dt;
+        if (this.chaseT <= 0) { this.chaseT = 1.2; this.setGoal(t.pos.x, t.pos.z, null); }
       } else if (far) {
         // далеко: остановиться и стрелять, потом перебежка
         this.holdT = (this.holdT ?? rand(2, 5) * (1.3 - this.personality * 0.5)) - dt;
@@ -123,7 +133,7 @@ export class BotBrain {
         }
       } else if (dist < pref * 0.4 && !closeW) {
         moveX = -dx / dh * 0.8 + rx * this.strafe * 0.6; moveZ = -dz / dh * 0.8 + rz * this.strafe * 0.6;
-      } else if (closeW && dist > (wid === 'shotgun' ? 5 : 8) && (this.personality > 0.4 || wid === 'shotgun')) {
+      } else if (closeW && dist > (wid === 'shotgun' ? 5 : flameW ? 6 : 8) && (this.personality > 0.4 || wid !== 'smg')) {
         moveX = dx / dh * 0.8 + rx * this.strafe * 0.5; moveZ = dz / dh * 0.8 + rz * this.strafe * 0.5;
       } else {
         moveX = rx * this.strafe * 0.7; moveZ = rz * this.strafe * 0.7;
@@ -135,14 +145,16 @@ export class BotBrain {
       if (inp.prone) inp.crouch = false;
       if (inp.crouch || inp.prone) { moveX *= 0.3; moveZ *= 0.3; }
       // Пусто в основном стволе — к пистолету
-      if (s.slot === 0 && s.mag === 0 && (s.reserve === 0 || (dist < 12 && s.reloadT > 0.6)) && s.switchT <= 0) inp.swap = true;
+      if (s.weapon.proj && dist < 7 && !t.kind && s.switchT <= 0) inp.swap = true;
+      else if (s.elite && s.slot === 1 && dist > 11 && s.switchT <= 0 && s.ammo[s.slots[0]].mag + s.ammo[s.slots[0]].reserve > 0) inp.swap = true;
+      else if (s.slot === 0 && s.mag === 0 && (s.reserve === 0 || (dist < 12 && s.reloadT > 0.6)) && s.switchT <= 0) inp.swap = true;
       inp.ads = (dist > 18 || sniperW) && wid !== 'shotgun';
       // Огонь
       const aimErr = Math.abs(angleDiff(s.yaw, wantYaw - this.errYaw)) + Math.abs(s.pitch - (wantPitch - this.errPitch));
       const errMag = Math.hypot(this.errYaw, this.errPitch);
       const tol = Math.max(0.4 * DEG, Math.atan2(0.45, dist) * (s.weapon.auto ? 2.6 : 1.5));
       const steady = errMag < tol;
-      const allowed = dist < pref * 2.4 && !(this.advancing && dist > 40);
+      const allowed = dist < (flameW ? s.weapon.range - 1.5 : pref * 2.4) && !(this.advancing && dist > 40);
       if (this.reactT <= 0 && steady && allowed && aimErr < tol + errMag + 1.5 * DEG) {
         if (dist < 2.3 && !t.kind) { inp.melee = true; }
         else if (s.weapon.auto) {
@@ -152,7 +164,7 @@ export class BotBrain {
             if (s.fireCd <= 0 && s.mag > 0) {
               this.burst++;
               const [b0, b1] = g.diff.burst;
-              const maxB = dist > 45 ? b0 : b1;
+              const maxB = (dist > 45 ? b0 : b1) * (flameW ? 4 : wid === 'belt' ? 2 : 1);
               if (this.burst >= maxB) { this.burst = 0; this.burstPause = rand(0.2, 0.55) * (dist > 45 ? 1.6 : 1); }
             }
           }
@@ -160,7 +172,7 @@ export class BotBrain {
           if (this.burstPause > 0) this.burstPause -= dt;
           else if (s.fireCd <= 0) {
             inp.fire = true;
-            this.burstPause = sniperW ? rand(0.5, 1.4) : wid === 'carbine' ? rand(0.3, 0.8) : wid === 'shotgun' ? rand(0.15, 0.5) : rand(0.18, 0.5);
+            this.burstPause = s.weapon.proj ? rand(0.9, 1.8) : sniperW ? rand(0.5, 1.4) : wid === 'carbine' ? rand(0.3, 0.8) : wid === 'shotgun' ? rand(0.15, 0.5) : rand(0.18, 0.5);
           }
         }
       }
@@ -288,6 +300,17 @@ export class BotBrain {
       if (d < tank.cfg.radius + 2.2) { tank.enter(s); this.path = null; return; }
       if (this.goalRef !== tank) this.setGoal(tank.pos.x, tank.pos.z, tank);
       return;
+    }
+
+    // Особый набор неподалёку: забрать, если его давно никто не берёт
+    if (this.wantKit) {
+      const k = this.wantKit, d = Math.hypot(k.x - ex, k.z - ez);
+      if (!k.ready || s.elite || d > 45) { this.wantKit = null; this.objT = 0; }
+      else if (d < 1.9) { g.kits.take(s, k); this.wantKit = null; this.objT = 0; }
+      else if (!best) { if (this.goalRef !== k) this.setGoal(k.x, k.z, k); return; }
+    } else if (!best && g.kits && !s.elite && !s.squad && Math.random() < 0.3) {
+      const k = g.kits.forBot(s);
+      if (k) { this.wantKit = k; this.setGoal(k.x, k.z, k); return; }
     }
 
     // Цель-флаг

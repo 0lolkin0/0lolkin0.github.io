@@ -12,6 +12,7 @@ const SHOTS = {
   rifle2: { dur: 0.16, f: 1600, boom: 105, bd: 0.1, g: 0.66, echo: 0.3 },
   hmg: { dur: 0.13, f: 1450, boom: 92, bd: 0.1, g: 0.62, echo: 0.32 },
   atr: { dur: 0.5, f: 1000, boom: 55, bd: 0.28, g: 1.25, echo: 0.55 },
+  thump: { dur: 0.16, f: 620, boom: 88, bd: 0.17, g: 0.85, echo: 0.2 },
 };
 
 export class GameAudio {
@@ -115,6 +116,15 @@ export class GameAudio {
     if (d > 35 || type === 'sniper' || type === 'cannon' || type === 'atr' || type === 'shotgun') {
       this.noiseBurst(dest, t0 + 0.18 + Math.min(0.5, d / 400), s.dur * 2.2, Math.max(180, lp * 0.5), g * s.echo, 'lowpass', 0.5);
     }
+  }
+  // Огнемёт: короткие низкие вздохи пламени, сливаются в рёв (без высоких частот, чтобы не шипело)
+  flame(x, y, z, own) {
+    if (!this.ctx) return;
+    const { d, pan } = own ? { d: 0, pan: 0 } : this.spatial(x, y, z);
+    if (d > 70) return;
+    const att = own ? 1 : 1 / Math.pow(1 + d / 9, 1.2), dest = this.out(pan);
+    this.noiseBurst(dest, this.t, 0.5, 420, 0.75 * att, 'lowpass', 0.7, this.brown, 190);
+    this.tone(dest, this.t, 0.3, 74 + Math.random() * 14, 52, 0.12 * att);
   }
   explosion(x, y, z, big = 1) {
     if (!this.ctx) return;

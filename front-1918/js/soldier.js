@@ -2,7 +2,7 @@
 // Плюс отрисовка всех солдат инстансами
 import * as THREE from './three.module.min.js';
 import { clamp, lerp, DEG, TAU, dirFromYawPitch, angleDiff, lowDetail } from './util.js';
-import { TEAMS, WEAPONS, CLASS_BY_ID, SIGHTS, sightZoom } from './config.js';
+import { TEAMS, WEAPONS, CLASS_BY_ID, SIGHTS, ELITES, sightZoom } from './config.js';
 import { PLAY } from './world.js';
 import { torsoGeo, thighGeo, shinGeo, armsGeo, maskGeo, WEAPON_IDS } from './models.js';
 import { dualCount, markRange } from './lod.js';
@@ -43,15 +43,32 @@ export class Soldier {
     this.stepAcc = 0;
     this.recoilP = 0; this.recoilY = 0;
     this.switchT = 0;
+    this.burnT = 0; this.sabreT = 0;
   }
   // wid — выбранное основное оружие класса (если не задано — первое из списка)
   setClass(id, wid) {
     this.cls = CLASS_BY_ID[id];
+    this.elite = null;
     this.slots = [this.cls.weapons.includes(wid) ? wid : this.cls.weapon, TEAMS[this.team].sidearm];
     this.slot = 0;
   }
-  // Спрятан в броне (танк, броневик): не виден и недосягаем. Расчёт стационарного орудия — снаружи
-  get inside() { return !!this.vehicle && !this.vehicle.cfg.static; }
+  // Особый набор с площадки: своё оружие, запас здоровья и броня — до гибели
+  becomeElite(kit) {
+    this.baseWeapon = this.slots[0];
+    this.elite = kit;
+    this.hp = kit.hp;
+    this.slots[0] = kit.weapon;
+    const w = WEAPONS[kit.weapon];
+    this.ammo[w.id] = { mag: w.mag, reserve: w.reserve };
+    this.grenades = kit.grenades; this.nadeType = 'frag';
+    this.slot = 0; this.switchT = 0.6; this.reloadT = 0; this.adsT = 0; this.bloom = 0; this.burnT = 0;
+  }
+  get maxHp() { return this.elite ? this.elite.hp : 100; }
+  // Спрятан в броне (танк, броневик): не виден и недосягаем. Расчёт орудия и всадник — снаружи
+  get inside() { return !!this.vehicle && !this.vehicle.cfg.static && !this.vehicle.cfg.mount; }
+  // Управляет машиной или орудием (на коне боец остаётся обычным бойцом: стреляет из своего оружия)
+  get crew() { return this.vehicle && !this.vehicle.cfg.mount ? this.vehicle : null; }
+  get mount() { return this.vehicle && this.vehicle.cfg.mount ? this.vehicle : null; }
   get weapon() { return WEAPONS[this.slots[this.slot]]; }
   get other() { return WEAPONS[this.slots[1 - this.slot]]; }
   get mag() { return this.ammo[this.weapon.id]?.mag ?? 0; }
@@ -76,7 +93,9 @@ export class Soldier {
     this.yaw = yaw; this.pitch = 0;
     this.fallYaw = undefined; this.knock = false;
     this.state = 'alive';
+    if (this.elite) { this.slots[0] = this.baseWeapon; this.elite = null; }
     this.hp = 100;
+    this.burnT = 0; this.sabreT = 0;
     this.lieT = 0; this.crouchT = 0; this.proneT = 0; this.adsT = 0;
     this.slot = 0;
     // Боты берут разное оружие своего класса и разные гранаты
@@ -138,7 +157,7 @@ export class Soldier {
   update(dt) {
     const g = this.game;
     if (this.state === 'dead') { this.lieT = Math.min(1, this.lieT + dt * 2.2); this.bodyPhysics(dt); return; }
-    if (this.vehicle) return;
+    if (this.vehicle) { if (this.vehicle.cfg.mount) this.ride(dt); return; }
     if (this.state === 'downed') {
       this.lieT = Math.min(1, this.lieT + dt * 2.2);
       this.proneT = Math.max(0, this.proneT - dt * 3);
@@ -148,35 +167,27 @@ export class Soldier {
       return;
     }
     const w = g.world, inp = this.input;
-    this.invuln -= dt;
-    this.fireCd -= dt; this.meleeCd -= dt; this.gadgetCd -= dt;
-    if (this.throwT > 0) this.throwT -= dt;
-    if (this.meleeT > 0) this.meleeT -= dt;
-    if (this.switchT > 0) this.switchT -= dt;
-    if (inp.swap) { inp.swap = false; this.switchWeapon(); }
+    this.timers(dt);
+    if (this.state !== 'alive') return;
     const wpn = this.weapon;
-    this.bloom = Math.max(0, this.bloom - wpn.recover * dt);
 
     // Стойка и прицеливание. Прицел прерывает бег, бег поднимает с земли
     const reloading = this.reloadT > 0;
     let mag = Math.min(1, Math.hypot(inp.mx, inp.mz));
     const charging = this.chargeT > 0;
-    const wantProne = inp.prone && !charging && this.onGround;
+    const wantProne = inp.prone && !charging && this.onGround && !(this.elite && this.elite.noProne);
     let sprint = (inp.sprint || charging) && mag > 0.4 && !inp.fire && !inp.ads && this.throwT <= 0 && this.proneT < 0.2 && !wantProne;
     const crouch = inp.crouch && !sprint && !wantProne;
     this.crouchT = clamp(this.crouchT + (crouch ? 6 : -6) * dt, 0, 1);
     this.proneT = clamp(this.proneT + (wantProne ? 1.8 : -2.4) * dt, 0, 1);
-    const adsTime = wpn.adsTime + (this.sight.optic ? 0.08 + this.zoom * 0.008 : 0);
-    // Противогаз: надевается и снимается за полсекунды; в нём нельзя целиться через прицел
-    this.maskT = clamp(this.maskT + (inp.mask ? 1 : -1) * dt / 0.55, 0, 1);
-    const adsWant = inp.ads && !reloading && this.throwT <= 0 && this.meleeT <= 0 && this.switchT <= 0 && !charging && this.maskT < 0.5;
-    this.adsT = clamp(this.adsT + (adsWant ? 1 : -1.6) * dt / adsTime, 0, 1);
+    this.aim(dt, charging);
     this.sprinting = sprint;
 
     // Скорость
     let speed = 4.3 * this.cls.speed * wpn.speedMul;
     if (sprint) speed = 6.7 * this.cls.speed;
     if (charging) { speed = 7.8; this.chargeT -= dt; }
+    if (this.elite) speed *= this.elite.speed;
     speed *= lerp(1, 0.5, this.crouchT);
     speed *= lerp(1, 0.27, this.proneT);
     speed *= lerp(1, 0.55, this.adsT);
@@ -228,8 +239,47 @@ export class Soldier {
       }
     } else if (charging) this.walkPhase += dt * 14;
 
+    this.handleWeapon(dt, sprint, charging);
+    if (charging) g.combat.chargeCheck(this);
+  }
+  // Верхом: конём управляет cavalry.js, а боец в седле целится, стреляет, перезаряжается и рубит саблей
+  ride(dt) {
+    this.crouchT = 0; this.proneT = 0; this.sprinting = false; this.chargeT = 0; this.onGround = true;
+    this.timers(dt);
+    if (this.state !== 'alive') return;
+    this.aim(dt, false);
+    this.handleWeapon(dt, false, false);
+  }
+  timers(dt) {
+    const inp = this.input;
+    this.invuln -= dt;
+    this.fireCd -= dt; this.meleeCd -= dt; this.gadgetCd -= dt;
+    if (this.throwT > 0) this.throwT -= dt;
+    if (this.meleeT > 0) this.meleeT -= dt;
+    if (this.switchT > 0) this.switchT -= dt;
+    if (this.sabreT > 0) this.sabreT -= dt;
+    if (inp.swap) { inp.swap = false; this.switchWeapon(); }
+    this.bloom = Math.max(0, this.bloom - this.weapon.recover * dt);
+    // Горит одежда: урон, пока пламя не погаснет
+    if (this.burnT > 0) {
+      this.burnT -= dt;
+      this.burnTick = (this.burnTick || 0) - dt;
+      if (Math.random() < dt * 14) this.game.effects.fire(this.pos.x, this.pos.y + 0.8 + Math.random() * 0.6, this.pos.z, 0.5);
+      if (this.burnTick <= 0) { this.burnTick = 0.5; this.game.combat.damage(this, 5, this.burnBy, 'flame', false, 0, 0, false); }
+    }
+  }
+  aim(dt, charging) {
+    const inp = this.input, wpn = this.weapon;
+    const adsTime = wpn.adsTime + (this.sight.optic ? 0.08 + this.zoom * 0.008 : 0);
+    // Противогаз: надевается и снимается за полсекунды; в нём нельзя целиться через прицел
+    this.maskT = clamp(this.maskT + (inp.mask ? 1 : -1) * dt / 0.55, 0, 1);
+    const adsWant = inp.ads && this.reloadT <= 0 && this.throwT <= 0 && this.meleeT <= 0 && this.switchT <= 0 && !charging && this.maskT < 0.5;
+    this.adsT = clamp(this.adsT + (adsWant ? 1 : -1.6) * dt / adsTime, 0, 1);
+  }
+  handleWeapon(dt, sprint, charging) {
+    const g = this.game, inp = this.input, wpn = this.weapon, reloading = this.reloadT > 0;
     // Восстановление здоровья
-    if (g.time - this.lastDamage > 6 && this.hp < 100) this.hp = Math.min(100, this.hp + 7 * dt);
+    if (g.time - this.lastDamage > 6 && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + (this.elite ? 5 : 7) * dt);
 
     // Оружие
     if (reloading) {
@@ -283,12 +333,13 @@ export class Soldier {
     }
     if (inp.melee) {
       inp.melee = false;
-      if (this.meleeCd <= 0 && this.proneT < 0.3) {
+      if (this.vehicle) {
+        if (this.meleeCd <= 0) { this.meleeT = 0.45; this.meleeCd = 0.75; this.sabreT = 0.7; g.combat.sabre(this); }
+      } else if (this.meleeCd <= 0 && this.proneT < 0.3) {
         if (sprint && !charging) { this.chargeT = 1.5; this.meleeCd = 2.2; g.audio.melee(); }
         else if (!charging) { this.meleeT = 0.35; this.meleeCd = 0.9; g.combat.melee(this, false); }
       }
     }
-    if (charging) g.combat.chargeCheck(this);
   }
   switchWeapon() {
     if (this.switchT > 0 || this.throwT > 0 || this.chargeT > 0) return false;
@@ -391,7 +442,9 @@ export class SoldierRenderer {
     this.teams = [0, 1].map((t) => {
       const arms = {};
       for (const w of WEAPON_IDS) arms[w] = two(() => armsGeo(t, w), perTeam, 'arms');
-      return { thigh: two(() => thighGeo(t), perTeam * 2, 'thigh'), shin: two(() => shinGeo(t), perTeam * 2, 'shin'), torso: two(() => torsoGeo(t), perTeam, 'torso'), arms };
+      const elite = {};
+      for (const id in ELITES) elite[id] = two(() => torsoGeo(t, id), 6, 'elite');
+      return { elite, thigh: two(() => thighGeo(t), perTeam * 2, 'thigh'), shin: two(() => shinGeo(t), perTeam * 2, 'shin'), torso: two(() => torsoGeo(t), perTeam, 'torso'), arms };
     });
     // Противогазы — одна сетка на обе стороны, ставится на голову поверх лица
     this.mask = mk(maskGeo(), perTeam * 2, 'mask');
@@ -408,9 +461,32 @@ export class SoldierRenderer {
     this.torso.add(this.arms);
     this.arms.position.y = 0.52;
   }
+  // Всадник: таз в седле, колени в стороны; ноги смотрят туда же, куда конь, а корпус поворачивается за прицелом
+  poseRider(s, time) {
+    const r = this.root, h = s.mount;
+    r.position.copy(s.pos);
+    r.scale.setScalar(s.elite && s.elite.scale || 1);
+    r.rotation.set(h.pitch * 0.6, h.yaw, h.roll * 0.6);
+    this.hip.position.y = 0.92;
+    const run = Math.min(1, Math.abs(h.speed) / 11), bob = Math.sin(h.phase * 2) * 0.05 * run;
+    this.thL.rotation.set(1.05 + bob, 0, -0.5); this.thR.rotation.set(1.05 + bob, 0, 0.5);
+    this.shL.rotation.x = -1.15; this.shR.rotation.x = -1.15;
+    const lean = -0.06 - run * 0.16;
+    this.torso.rotation.set(lean + bob, clamp(angleDiff(h.yaw, s.yaw), -2.3, 2.3), 0, 'YXZ');
+    let ap = s.pitch - lean;
+    if (s.reloadT > 0) ap = -0.55;
+    if (s.switchT > 0) ap = -0.9;
+    if (s.throwT > 0.3) ap = 0.9;
+    this.arms.rotation.set(ap, 0, s.reloadT > 0 ? 0.4 : 0);
+    if (s.sabreT > 0) { const k = clamp(1 - s.meleeT / 0.45, 0, 1); this.arms.rotation.set(lerp(1.5, -0.75, k), lerp(-0.7, 0.5, k), 0); }
+    this.arms.position.z = 0;
+    r.updateMatrixWorld(true);
+  }
   pose(s, time) {
+    if (s.mount && s.state === 'alive') { this.poseRider(s, time); return; }
     const r = this.root;
     r.position.copy(s.pos);
+    r.scale.setScalar(s.elite && s.elite.scale || 1);
     r.rotation.set(0, s.yaw, 0);
     const c = s.crouchT;
     const sp = Math.min(1, Math.hypot(s.vel.x, s.vel.z) / 4.5);
@@ -493,9 +569,9 @@ export class SoldierRenderer {
     const T = this.teams[s.team], lv = s.lod;
     const add = (m, bone) => { if (m.n < m.instanceMatrix.count) m.setMatrixAt(m.n++, bone.matrixWorld); };
     this.pose(s, time);
-    add(T.torso[lv], this.torso);
-    if (s.maskT > 0.5) add(this.mask, this.torso);
-    add(T.arms[s.weapon.id][lv], this.arms);
+    add((s.elite ? T.elite[s.elite.id] : T.torso)[lv], this.torso);
+    if (s.maskT > 0.5 && !(s.elite && s.elite.gas)) add(this.mask, this.torso);
+    add(T.arms[s.sabreT > 0 ? 'sabre' : s.weapon.id][lv], this.arms);
     add(T.thigh[lv], this.thL); add(T.shin[lv], this.shL);
     add(T.thigh[lv], this.thR); add(T.shin[lv], this.shR);
   }

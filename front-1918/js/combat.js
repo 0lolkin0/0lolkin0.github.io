@@ -24,6 +24,7 @@ function projGeo(type, team) {
     b.cyl(0.047, 0.047, 0.03, 8, 0, 0.03, 0, type === 'gas' ? 0xc9b23a : 0xd8d8d2);
     b.cyl(0.02, 0.02, 0.05, 6, 0, 0.1, 0, 0x3a3a34);
   }
+  else if (type === 'gl') { b.cyl(0.03, 0.034, 0.12, 8, 0, 0, 0, 0x4d4f48, Math.PI / 2); b.cyl(0.012, 0.03, 0.05, 8, 0, 0, 0.08, 0x9a7b3f, Math.PI / 2); }
   else if (type === 'shell') b.cyl(0.05, 0.08, 0.5, 6, 0, 0, 0, 0x9a7b3f, Math.PI / 2);
   else if (type === 'bomb') { b.cyl(0.12, 0.18, 0.9, 8, 0, 0, 0, 0x3f403b); b.box(0.4, 0.3, 0.02, 0, 0.5, 0, 0x3f403b); }
   return b.build();
@@ -51,6 +52,7 @@ export class Combat {
     this.deployables = [];
     this.flares = [];
     this.clouds = [];
+    this.fires = [];
     this.geos = {};
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 });
     this.lastWhiz = 0;
@@ -103,8 +105,14 @@ export class Combat {
     if (s.isPlayer) g.viewmodel.muzzleWorld(_m);
     else s.muzzle(_m);
     s.shotN = (s.shotN || 0) + 1;
+    if (w.flame) { this.flameShot(s, w); return; }
+    if (w.proj) {
+      // Граната из гранатомёта летит по дуге и рвётся от удара
+      const pj = w.proj, vel = _d.clone().multiplyScalar(pj.speed);
+      this.addProjectile({ type: pj.type, spec: pj, owner: s, team: s.team, vehicle: s.vehicle, pos: new THREE.Vector3(_o.x + _d.x * 0.7, _o.y - 0.06 + _d.y * 0.7, _o.z + _d.z * 0.7), vel, fuse: 7, age: 0 });
+    }
     // Дробь — несколько лучей вокруг линии прицеливания; у остального оружия один луч
-    const n = w.pellets || 1;
+    const n = w.proj ? 0 : w.pellets || 1;
     let far = 0;
     for (let i = 0; i < n; i++) {
       const d = n > 1 ? this.spreadDir(_d, w.pelletSpread * DEG, _pd) : _d;
@@ -123,6 +131,7 @@ export class Combat {
           g.effects.blood(hx, hy, hz, -d.x, -d.y, -d.z);
         }
         if (res.target.kind === 'tank') g.effects.impact(hx, hy, hz, -d.x, -d.y, -d.z, 'metal');
+        else if (res.target.kind === 'horse') g.effects.blood(hx, hy, hz, -d.x, -d.y, -d.z);
       } else if (res.world) {
         g.effects.impact(hx, hy, hz, res.nx, res.ny, res.nz, res.mat);
         // Тяжёлая пуля противотанкового ружья выбивает куски из стен и заборов
@@ -138,7 +147,7 @@ export class Combat {
     } else {
       g.effects.flash(_m.x, _m.y, _m.z, w.bigFlash ? 6 : 3.5, 12, 0.06, 0xffc070);
       // Гильза из затвора (у револьвера гильзы остаются в барабане); у ружья — красная картонная
-      if (w.id !== 'revolver') {
+      if (w.id !== 'revolver' && !w.proj) {
         const c = g.camera, cq = c.quaternion;
         _c1.set(1, 0, 0).applyQuaternion(cq); _c2.set(0, 1, 0).applyQuaternion(cq); _c3.set(0, 0, -1).applyQuaternion(cq);
         const ex = c.position.x + _c3.x * 0.35 + _c1.x * 0.1 - _c2.x * 0.1, ey = c.position.y + _c3.y * 0.35 + _c1.y * 0.1 - _c2.y * 0.1, ez = c.position.z + _c3.z * 0.35 + _c1.z * 0.1 - _c2.z * 0.1;
@@ -159,9 +168,64 @@ export class Combat {
     this.whizCheck(s, _o, _d, far);
     g.hearShot(s);
   }
+  // Струя огнемёта: конус пламени достаёт всех, кого не закрывает стена, поджигает людей и землю там, куда упёрлась
+  flameShot(s, w) {
+    const g = this.g, W = g.world;
+    const len = Math.min(w.range, W.raycast(_o.x, _o.y, _o.z, _d.x, _d.y, _d.z, w.range, _hit));
+    const hx = _o.x + _d.x * len, hy = _o.y + _d.y * len, hz = _o.z + _d.z * len;
+    g.effects.jet(_m.x, _m.y, _m.z, _d.x, _d.y, _d.z, len);
+    if (s.shotN % 3 === 0) {
+      g.effects.flash(_m.x + _d.x * len * 0.5, _m.y + _d.y * len * 0.5 + 0.4, _m.z + _d.z * len * 0.5, 9, 14, 0.16, 0xff8a3a);
+      g.audio.flame(_m.x, _m.y, _m.z, s.isPlayer);
+      g.hearShot(s);
+    }
+    for (const o of g.soldiers) {
+      if (o.team === s.team || o.state === 'dead' || o.inside) continue;
+      const dx = o.pos.x - _o.x, dy = o.pos.y + (o.state === 'downed' ? 0.3 : 0.95) - _o.y, dz = o.pos.z - _o.z;
+      const t = dx * _d.x + dy * _d.y + dz * _d.z;
+      if (t < 0 || t > len + 0.8) continue;
+      const px = dx - _d.x * t, py = dy - _d.y * t, pz = dz - _d.z * t, r = 0.55 + t * 0.11;
+      if (px * px + py * py * 0.5 + pz * pz > r * r || !W.los(_o.x, _o.y, _o.z, o.pos.x, o.pos.y + 1, o.pos.z)) continue;
+      let dmg = lerp(w.dmg[0], w.dmg[1], smoothstep(w.fall[0], w.fall[1], t));
+      if (s.bot && o.isPlayer) dmg *= g.diff.dmgMul;
+      this.damage(o, dmg, s, 'flame', false, _d.x, _d.z, false);
+      if (o.state === 'alive') { o.burnT = 2.6; o.burnBy = s; }
+    }
+    for (const v of g.vehicles) {
+      if (!v.alive || v.team === s.team || v.kind === 'airship') continue;
+      const t = v.rayHit(_o.x, _o.y, _o.z, _d.x, _d.y, _d.z, len + 1);
+      if (t >= 0) v.damage(v.kind === 'horse' ? 9 : 3.2, s);
+    }
+    // Огонь остаётся гореть на земле и стенах; дерево и солома прогорают
+    if (len < w.range - 0.2 && s.shotN % 4 === 0) {
+      if (!this.fires.some((f) => (f.x - hx) ** 2 + (f.z - hz) ** 2 < 1.4 && Math.abs(f.y - hy) < 1.5 && (f.t = Math.max(f.t, 3)))) {
+        this.fires.push({ x: hx, y: hy + 0.1, z: hz, t: 4, tick: 0, owner: s, team: s.team });
+        if (this.fires.length > 26) this.fires.shift();
+      }
+      if (s.shotN % 12 === 0) W.blast(hx, hy, hz, 0.9, 1, false);
+    }
+    if (s.isPlayer) { s.recoilP += w.recoil * DEG * rand(-1, 1); g.shake(0.03); }
+    if (s.bot) s.bot.onFired();
+  }
+  updateFires(dt) {
+    const g = this.g;
+    for (let i = this.fires.length - 1; i >= 0; i--) {
+      const f = this.fires[i];
+      f.t -= dt;
+      if (f.t <= 0) { this.fires.splice(i, 1); continue; }
+      if (Math.random() < dt * 11 * Math.min(1, f.t)) g.effects.fire(f.x, f.y, f.z, 0.8);
+      f.tick -= dt;
+      if (f.tick > 0) continue;
+      f.tick = 0.4;
+      for (const s of g.soldiers) {
+        if (s.state !== 'alive' || s.inside || (s.team === f.team && s !== f.owner)) continue;
+        if ((s.pos.x - f.x) ** 2 + (s.pos.z - f.z) ** 2 < 1.7 && Math.abs(s.pos.y - f.y) < 1.4) this.damage(s, s === f.owner ? 2 : 6, f.owner, 'flame', false, 0, 0, false);
+      }
+    }
+  }
   whizCheck(shooter, o, d, len) {
     const g = this.g, p = g.player;
-    if (!p || shooter.team === p.team || p.state !== 'alive' || p.vehicle) return;
+    if (!p || shooter.team === p.team || p.state !== 'alive' || p.inside) return;
     const ey = p.eyeY;
     const dist = pointSegDist3(p.pos.x, ey, p.pos.z, o.x, o.y, o.z, d.x, d.y, d.z, len);
     if (dist < 2.6 && dist > 0.3 && g.time - this.lastWhiz > 0.07) {
@@ -204,6 +268,12 @@ export class Combat {
       return;
     }
     if (target.invuln > 0) return;
+    // Панцирь и толстая одежда особых бойцов держат часть урона
+    const E = target.elite;
+    if (E) {
+      if (E.gas && wid === 'gas') return;
+      amount *= explosive ? E.blast : head ? E.head : wid === 'melee' || wid === 'sabre' ? 0.6 : E.bullet;
+    }
     target.hp -= amount;
     target.lastDamage = g.time;
     if (attacker && attacker !== target) {
@@ -226,7 +296,7 @@ export class Combat {
         if (explosive) { target.vel.y = Math.max(target.vel.y, clamp(amount / 28, 2.5, 6.5)); target.onGround = false; }
         target.knock = true;
       }
-      this.down(target, attacker, wid, head, explosive && target.hp < -70);
+      this.down(target, attacker, wid, head, (explosive && target.hp < -70) || !!E);
     }
   }
   down(t, attacker, wid, head, gib) {
@@ -253,6 +323,7 @@ export class Combat {
       if (sb && sb !== attacker && sb.team === attacker.team && t.spottedUntil > g.time - 0.5) g.addScore(sb, SCORE.spotAssist, 'Помощь: пометка');
       const f = g.flagAt(t.pos.x, t.pos.z);
       if (f && f.owner === attacker.team) g.addScore(attacker, SCORE.defend, 'Защита флага');
+      if (t.elite) g.addScore(attacker, SCORE.elite, t.elite.name + ' уничтожен');
       if (attacker.bot) attacker.bot.onKill(t);
     }
     g.hud.killfeed(attacker, wid, t, head);
@@ -301,6 +372,21 @@ export class Combat {
     this.damage(best, 200, s, 'melee', false, fx, fz, false);
     g.effects.blood(best.pos.x, best.pos.y + 1.1, best.pos.z, fx, 0.2, fz);
     return true;
+  }
+  // Сабля всадника: достаёт дальше штыка и бьёт в обе стороны от коня
+  sabre(s) {
+    const g = this.g, fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
+    g.audio.melee();
+    let n = 0;
+    for (const o of g.soldiers) {
+      if (o.team === s.team || o.state !== 'alive' || o.inside) continue;
+      const dx = o.pos.x - s.pos.x, dz = o.pos.z - s.pos.z, d = Math.hypot(dx, dz);
+      if (d > 3.3 || Math.abs(o.pos.y - s.pos.y + 0.6) > 2.2 || (dx * fx + dz * fz) / (d || 1) < 0.1) continue;
+      this.damage(o, 125, s, 'sabre', false, dx, dz, false);
+      g.effects.blood(o.pos.x, o.pos.y + 1.3, o.pos.z, fx, 0.3, fz);
+      if (++n >= 2) break;
+    }
+    return n > 0;
   }
   chargeCheck(s) {
     if (this.melee(s, true)) s.chargeT = 0;
@@ -352,7 +438,7 @@ export class Combat {
         continue;
       }
       if (!p.rest) {
-        const grav = p.type === 'shell' ? 9.8 : p.type === 'bomb' ? 12 : 13;
+        const grav = p.type === 'gl' ? 13 : p.type === 'shell' ? 9.8 : p.type === 'bomb' ? 12 : 13;
         p.vel.y -= grav * dt;
         const sp = p.vel.length();
         const step = sp * dt;
@@ -361,7 +447,7 @@ export class Combat {
           // Прямое попадание снаряда/ПТ-гранаты в технику или солдата
           let tHit = w.raycast(p.pos.x, p.pos.y, p.pos.z, _d.x, _d.y, _d.z, step, _hit);
           let directV = null;
-          if (p.type === 'shell' || p.type === 'at' || p.type === 'bomb') {
+          if (p.type === 'shell' || p.type === 'at' || p.type === 'bomb' || p.type === 'gl') {
             for (const v of g.vehicles) {
               if (!v.alive || v === p.vehicle || v.team === p.team) continue;
               const t = v.rayHit(p.pos.x, p.pos.y, p.pos.z, _d.x, _d.y, _d.z, Math.min(step, tHit));
@@ -397,12 +483,12 @@ export class Combat {
         }
         if (p.type === 'flare' && p.age > 1.6 && !p.burning) { p.burning = true; p.burn = GRENADE.flare.time; p.vel.set(0, 0, 0); p.rest = true; }
         if (p.type === 'flare') g.effects.flareGlow(p.pos.x, p.pos.y, p.pos.z);
-        if (p.type === 'shell' && Math.random() < 0.5) g.effects.smokePuff(p.pos.x, p.pos.y, p.pos.z, 0.3);
+        if ((p.type === 'shell' || p.type === 'gl') && Math.random() < 0.5) g.effects.smokePuff(p.pos.x, p.pos.y, p.pos.z, 0.3);
       }
       if (p.pos.y < -20 || Math.abs(p.pos.x) > 400 || Math.abs(p.pos.z) > 400) { this.removeProj(i); continue; }
       p.fuse -= dt;
       if (p.fuse <= 0) {
-        if (p.type === 'frag' || p.type === 'at') this.detonate(p, null);
+        if (p.type === 'frag' || p.type === 'at' || p.type === 'gl') this.detonate(p, null);
         else if (p.type === 'gas' || p.type === 'smoke') this.startCloud(p);
         this.removeProj(i);
         continue;
@@ -410,7 +496,7 @@ export class Combat {
       if (p.mesh) {
         p.mesh.position.copy(p.pos);
         if (!p.rest) { p.mesh.rotation.x += p.spin * dt; p.mesh.rotation.z += p.spin * 0.6 * dt; }
-        if (p.type === 'shell' || p.type === 'bomb') p.mesh.lookAt(_m.copy(p.pos).add(p.vel));
+        if (p.type === 'shell' || p.type === 'bomb' || p.type === 'gl') p.mesh.lookAt(_m.copy(p.pos).add(p.vel));
       }
     }
   }
@@ -431,6 +517,9 @@ export class Combat {
       if (directV) directV.damage(sh.direct, p.owner);
       if (p.directS) this.damage(p.directS, 150, p.owner, 'tank', false, 0, 0, true);
       this.explode(x, y, z, sh.radius, sh.dmg, p.owner, 'tank', directV ? 0 : 90, sh.radius / 5);
+    } else if (p.type === 'gl') {
+      if (directV) directV.damage(p.spec.vehicle, p.owner);
+      this.explode(x, y, z, p.spec.radius, p.spec.dmg, p.owner, 'gl', directV ? 0 : 70, 0.72);
     } else if (p.type === 'bomb') {
       if (directV) directV.damage(200, p.owner);
       this.explode(x, y, z, 9, 160, null, 'airship', 150, 1.6, p.team);
@@ -490,7 +579,7 @@ export class Combat {
       c.tick = 0.5;
       // Газ травит врагов и самого бросившего; противогаз спасает
       for (const s of g.soldiers) {
-        if (s.state !== 'alive' || s.vehicle) continue;
+        if (s.state !== 'alive' || s.inside) continue;
         if (s.team === c.team && s !== c.owner) continue;
         const dx = s.pos.x - c.x, dz = s.pos.z - c.z;
         if (dx * dx + dz * dz > c.r * c.r || Math.abs(s.pos.y + 1 - c.y) > 3.5) continue;
@@ -553,8 +642,8 @@ export class Combat {
         if (s.team !== d.team || s.state !== 'alive' || s.vehicle) continue;
         if ((s.pos.x - d.x) ** 2 + (s.pos.z - d.z) ** 2 > 16 || Math.abs(s.pos.y - d.y) > 2.5) continue;
         if (d.type === 'medkit') {
-          if (s.hp < 100) {
-            s.hp = Math.min(100, s.hp + 18);
+          if (s.hp < s.maxHp) {
+            s.hp = Math.min(s.maxHp, s.hp + 18);
             g.effects.heal(s.pos.x, s.pos.y + 1, s.pos.z);
             if (s !== d.owner) g.addScore(d.owner, SCORE.heal, null);
           }
@@ -586,6 +675,6 @@ export class Combat {
   clear() {
     for (const p of this.projectiles) if (p.mesh) this.g.scene.remove(p.mesh);
     for (const d of this.deployables) this.g.scene.remove(d.mesh);
-    this.projectiles = []; this.deployables = []; this.clouds = [];
+    this.projectiles = []; this.deployables = []; this.clouds = []; this.fires = [];
   }
 }

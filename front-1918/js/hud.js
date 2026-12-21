@@ -92,12 +92,14 @@ export class Hud {
     }
     this.scoreAcc = (this.scoreAcc || 0) + pts;
   }
-  announce(text, good) {
+  // sub — вторая строка помельче: подсказка, что делать
+  announce(text, good, sub) {
     const a = $('announce');
     a.textContent = text;
+    if (sub) { const e = document.createElement('small'); e.textContent = sub; a.appendChild(e); }
     a.className = good === undefined ? 'show' : good ? 'show good' : 'show bad';
     clearTimeout(this._at);
-    this._at = setTimeout(() => (a.className = ''), 3000);
+    this._at = setTimeout(() => (a.className = ''), sub ? 5200 : 3000);
   }
   suppress(k) { this.suppressK = Math.min(1, this.suppressK + k * 0.6); }
   flashWhite(k) { this.whiteT = Math.max(this.whiteT, k); }
@@ -186,8 +188,9 @@ export class Hud {
       this.set('capCount', `${pf.cnt[my]} : ${pf.cnt[en]}`);
     } else cap.hidden = true;
     // Здоровье и патроны
-    $('hpFill').style.width = clamp(p.hp, 0, 100) + '%';
-    $('hpFill').className = p.hp < 35 ? 'low' : '';
+    const hpk = p.hp / p.maxHp;
+    $('hpFill').style.width = clamp(hpk, 0, 1) * 100 + '%';
+    $('hpFill').className = hpk < 0.35 ? 'low' : p.elite ? 'elite' : '';
     this.set('hpNum', Math.ceil(Math.max(0, p.hp)));
     if (p.vehicle) {
       const v = p.vehicle;
@@ -208,7 +211,7 @@ export class Hud {
     this.set('gadget', GADGETS[p.cls.gadget].short + ': ' + p.gadgets);
     const sw = document.querySelector('[data-btn="swap"] em');
     if (sw && p.other && sw.textContent !== p.other.short) sw.textContent = p.other.short;
-    $('vignette').style.opacity = p.state === 'alive' ? clamp((50 - p.hp) / 50, 0, 0.85) : 0;
+    $('vignette').style.opacity = p.state === 'alive' ? clamp((0.5 - hpk) / 0.5, 0, 0.85) : 0;
     $('whiteFlash').style.opacity = this.whiteT;
     $('suppress').style.opacity = this.suppressK * 0.8;
   }
@@ -327,6 +330,16 @@ export class Hud {
       c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(pt[0] - 18 * D, pt[1] + 8 * D, 36 * D, 4 * D);
       c.fillStyle = friend ? COL.friend : COL.enemy; c.fillRect(pt[0] - 18 * D, pt[1] + 8 * D, 36 * D * (v.hp / v.maxHp), 4 * D);
     }
+    // Особые наборы: жёлтый ромб над ящиком
+    if (g.kits && !p.vehicle && !p.elite && p.state === 'alive') for (const k of g.kits.list) {
+      if (!k.ready) continue;
+      const d = Math.hypot(k.x - cam.x, k.z - cam.z);
+      if (d > 80) continue;
+      const pt = this.project(k.x, k.y + 2.9, k.z);
+      if (!pt) continue;
+      this.kitMark(c, pt[0], pt[1], 6 * D);
+      if (d < 45) { c.font = `600 ${10.5 * D}px Oswald, sans-serif`; c.fillStyle = '#ffe08a'; c.fillText(k.kit.name + ' · ' + Math.round(d) + ' м', pt[0], pt[1] - 13 * D); }
+    }
     // Свои ящики
     c.font = `700 ${12 * D}px sans-serif`;
     for (const d of g.combat.deployables) {
@@ -420,6 +433,11 @@ export class Hud {
       c.stroke();
     }
   }
+  kitMark(c, x, y, a) {
+    c.beginPath(); c.moveTo(x, y - a); c.lineTo(x + a * 0.8, y); c.lineTo(x, y + a); c.lineTo(x - a * 0.8, y); c.closePath();
+    c.fillStyle = '#ffd45c'; c.fill();
+    c.lineWidth = a * 0.3; c.strokeStyle = 'rgba(30,22,8,0.85)'; c.stroke();
+  }
   drawMinimap() {
     const g = this.g, p = g.player, c = this.mctx, S = this.mm.width;
     if (!g.world) return;
@@ -475,6 +493,11 @@ export class Hud {
       c.fillStyle = v.team < 0 ? 'rgba(255,255,255,0.75)' : friend ? COL.friend : COL.enemy;
       const r = v.kind === 'airship' ? S * 0.06 : v.cfg && v.cfg.static ? S * 0.024 : S * 0.04;
       c.fillRect(pt[0] - r, pt[1] - r * 0.7, r * 2, r * 1.4);
+    }
+    if (g.kits) for (const k of g.kits.list) {
+      if (!k.ready) continue;
+      const pt = toS(k.x, k.z);
+      if (inside(pt)) this.kitMark(c, pt[0], pt[1], S * 0.032);
     }
     // Игрок
     c.fillStyle = '#fff';
@@ -592,6 +615,12 @@ export class Hud {
       const rr = v.kind === 'airship' ? 10 : v.cfg && v.cfg.static ? 4 : 6;
       c.fillRect(x - rr, y - rr * 0.6, rr * 2, rr * 1.2);
       if ((friend || v.team < 0) && v.kind === 'tank') { c.font = '600 10px Oswald, sans-serif'; c.fillText(v.cfg.short, x, y - 12); }
+    }
+    if (g.kits) for (const k of g.kits.list) {
+      if (!k.ready) continue;
+      const [x, y] = toS(k.x, k.z);
+      this.kitMark(c, x, y, 7);
+      c.fillStyle = '#ffe08a'; c.font = '600 10px Oswald, sans-serif'; c.fillText(k.kit.name, x, y - 13);
     }
     const pp = p.vehicle ? p.vehicle.pos : p.pos;
     const [px, py] = toS(pp.x, pp.z);

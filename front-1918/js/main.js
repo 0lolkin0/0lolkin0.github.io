@@ -15,6 +15,7 @@ import { Gfx, makeSky, Grass } from './gfx.js';
 import { Post, GFX_PRESETS, GFX_KEYS, SHADOW_LEVELS, GRASS_LEVELS, TONE, needsPost, LAYER_NO_GBUFFER, LAYER_FOLIAGE } from './post.js';
 import { View } from './lod.js';
 import { Assault } from './modes.js';
+import { Kits } from './elites.js';
 import { ICONS } from './icons.js';
 import { TEAMS, CLASSES, CLASS_BY_ID, DIFFICULTY, NAMES, SQUAD_NAMES, SCORE, DEFAULT_SETTINGS, MATCH_LENGTH, rankFor, WEAPONS, GADGETS, SIGHTS, GRENADE_TYPES, MODE_NAMES, MODE_DESC, TIPS } from './config.js';
 import { clamp, lerp, angleDiff, yawTo, DEG, TAU, rand, pick, dirFromYawPitch, fmtTime, smoothstep } from './util.js';
@@ -490,6 +491,7 @@ class Game {
       const sp = this.emplacementSpot(f, i);
       if (sp) this.tanks.push(new Tank(this, -1, sp, i % 2 ? 'gun' : 'nest'));
     });
+    this.kits = new Kits(this);
     this.vehicles = [...this.tanks];
     this.heavyAt = perTeam >= 12 && !this.assault ? 200 : Infinity;
     // Боты появляются в штабе
@@ -514,6 +516,7 @@ class Game {
   }
   clearMatch() {
     if (this.combat) this.combat.clear();
+    if (this.kits) { this.kits.clear(); this.kits = null; }
     for (const v of this.vehicles || []) {
       if (v.root) this.scene.remove(v.root);
       if (v.mesh) this.scene.remove(v.mesh);
@@ -554,12 +557,14 @@ class Game {
     return opts;
   }
   // Место для орудия у флага: ровная свободная площадка в 6–17 м от древка (чем ближе, тем лучше), стволом наружу
-  emplacementSpot(f, i) {
+  // gap — не ближе стольких метров к уже занятым местам
+  emplacementSpot(f, i, gap = 0, taken = []) {
     const w = this.world;
     for (let k = 0; k < 160; k++) {
       const a = i * 2.4 + k * 0.83, d = 6.5 + Math.floor(k / 8) * 0.55;
       const x = f.x + Math.sin(a) * d, z = f.z + Math.cos(a) * d, h = w.height(x, z);
       if (Math.abs(x) > PLAY - 6 || Math.abs(z) > PLAY - 6 || w.nearFootprint(x, z, 2.2) || w.blockedAt(x, z, h, 2.2)) continue;
+      if (gap && taken.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < gap * gap)) continue;
       let lo = h, hi = h;
       for (let q = 0; q < 8; q++) { const hh = w.height(x + Math.sin(q * 0.785) * 1.8, z + Math.cos(q * 0.785) * 1.8); lo = Math.min(lo, hh); hi = Math.max(hi, hh); }
       if (hi - lo > 0.5 || w.puddles.some((pd) => Math.hypot(x - pd.x, z - pd.z) < pd.r + 2)) continue;
@@ -1077,6 +1082,7 @@ class Game {
     if (ev.has('interact') && ctx) {
       if (ctx.kind === 'tank' && ctx.tank.takeOver(p)) { this.updateControls(); this.camYaw = ctx.tank.turretYaw; this.camPitch = ctx.tank.cfg.static ? 0 : 0.1; this.input.setAds(false); this.maskOn = false; this.hud.announce(ctx.tank.cfg.inside, true); }
       else if (ctx.kind === 'revive') { this.reviveT = 0; this.reviving = ctx.target; }
+      else if (ctx.kind === 'kit' && this.kits.take(p, ctx.kit)) { this.input.setAds(false); this.input.setProne(false); this.maskOn = false; }
     }
     if (this.reviving) {
       const t = this.reviving;
@@ -1089,7 +1095,7 @@ class Game {
     }
     // Подбор патронов с павших
     const pw = WEAPONS[p.slots[0]], pa = p.ammo[pw.id];
-    if (pa && pa.reserve < pw.reserve) {
+    if (pa && pa.reserve < pw.reserve && !p.elite) {
       for (const s of this.soldiers) {
         if (s.state !== 'dead' || s.looted || s === p) continue;
         if ((s.pos.x - p.pos.x) ** 2 + (s.pos.z - p.pos.z) ** 2 < 2.5) {
@@ -1130,6 +1136,8 @@ class Game {
       }
       if (best) return { kind: 'revive', target: best, label: 'Поднять' };
     }
+    const kit = this.kits && !p.elite && this.kits.nearest(p.pos, 2.4);
+    if (kit) return { kind: 'kit', kit, label: 'Взять: ' + kit.kit.name.toLowerCase() };
     for (const t of this.tanks) {
       if (!t || !t.alive) continue;
       // Свою машину можно забрать у бота; орудие у флага — ничьё, пока свободно
@@ -1264,6 +1272,8 @@ class Game {
     for (const pl of this.planes) pl.update(dt);
     this.combat.updateProjectiles(dt);
     this.combat.updateClouds(dt);
+    this.combat.updateFires(dt);
+    if (this.kits) this.kits.update(dt);
     for (let i = this.booms.length - 1; i >= 0; i--) {
       const b = this.booms[i];
       b.t -= dt;
@@ -1689,7 +1699,7 @@ class Game {
     if (this.post) {
       const p = this.player;
       const live = this.state === 'play' && p && p.state === 'alive';
-      const dmg = live ? clamp((45 - p.hp) / 45, 0, 1) * 0.6 : 0;
+      const dmg = live ? clamp((0.45 - p.hp / p.maxHp) / 0.45, 0, 1) * 0.6 : 0;
       const ads = fp && live && !p.scoped ? p.adsT : 0;
       this.post.render({ showVm: fp, time: this.time, damage: dmg, ads });
       return;

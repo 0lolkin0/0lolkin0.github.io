@@ -78,6 +78,28 @@ export const WEAPONS = {
     recoil: 7, recoilYaw: 1.2, head: 1.5, ironZoom: 1.7, sights: ['iron'], adsTime: 0.5, speedMul: 0.86, snd: 'atr', tracerEvery: 1,
     kick: 0.12, shake: 0.28, bigFlash: true, sniper: true, heavy: true,
   },
+  // Оружие особых бойцов: берётся только с площадок у флагов
+  flame: {
+    id: 'flame', name: 'Ранцевый огнемёт', short: 'Огнемёт', auto: true, rpm: 720, flame: true, elite: true,
+    dmg: [10, 5.5], fall: [5, 14], range: 15, mag: 150, reserve: 150, reload: 3.4,
+    hip: 1.0, ads: 0.6, moveAdd: 0.4, bloom: 0, bloomMax: 0, recover: 10,
+    recoil: 0.04, recoilYaw: 0.05, head: 1, ironZoom: 1.1, sights: ['iron'], adsTime: 0.2, speedMul: 1.0, snd: 'flame', tracerEvery: 1, close: true,
+  },
+  belt: {
+    id: 'belt', name: 'Тяжёлый пулемёт с лентой', short: 'ТП-18', auto: true, rpm: 540, elite: true,
+    dmg: [27, 20], fall: [22, 65], range: 320, mag: 200, reserve: 200, reload: 6.0,
+    hip: 2.3, ads: 1.1, moveAdd: 0.9, bloom: 0.05, bloomMax: 0.9, recover: 3,
+    recoil: 0.34, recoilYaw: 0.4, head: 1.6, ironZoom: 1.35, sights: ['iron'], adsTime: 0.4, speedMul: 1.0, snd: 'hmg', tracerEvery: 2,
+    kick: 0.018, bigFlash: true, heavy: true,
+  },
+  gl: {
+    id: 'gl', name: 'Барабанный гранатомёт обр. 1917', short: 'БГ-17', auto: false, rpm: 72, elite: true,
+    proj: { type: 'gl', speed: 46, dmg: 92, radius: 4.4, vehicle: 130 },
+    dmg: [92, 92], fall: [10, 20], range: 160, mag: 5, reserve: 20, reload: 0.75, shellReload: true,
+    hip: 1.6, ads: 0.5, moveAdd: 0.8, bloom: 0.5, bloomMax: 2, recover: 4,
+    recoil: 2.6, recoilYaw: 0.6, head: 1, ironZoom: 1.3, sights: ['iron'], adsTime: 0.24, speedMul: 1.0, snd: 'thump', tracerEvery: 1,
+    kick: 0.09, shake: 0.1, bigFlash: true,
+  },
   // Личное оружие: у Антанты револьвер, у Центральных держав самозарядный пистолет
   revolver: {
     id: 'revolver', name: 'Револьвер', short: 'Револьвер', auto: false, rpm: 170, side: true,
@@ -133,6 +155,22 @@ export const CLASSES = [
 ];
 export const CLASS_BY_ID = Object.fromEntries(CLASSES.map((c) => [c.id, c]));
 
+// Особые бойцы. bullet / head / blast — какая доля урона от пуль, выстрелов в голову и взрывов доходит до тела
+export const ELITES = {
+  flamer: {
+    id: 'flamer', name: 'Огнемётчик', weapon: 'flame', hp: 300, speed: 0.95, bullet: 0.85, head: 0.65, blast: 0.75, gas: true, noProne: true, grenades: 2,
+    hint: 'Струя огня бьёт на 14 метров и достаёт за бруствером. Газ вам не страшен.',
+  },
+  guard: {
+    id: 'guard', name: 'Броненосец', weapon: 'belt', hp: 400, speed: 0.78, bullet: 0.7, head: 0.5, blast: 0.6, noProne: true, grenades: 1, scale: 1.05,
+    hint: 'Стальной панцирь держит пули, пулемёт бьёт с бедра. Но бегать в нём тяжело.',
+  },
+  grenadier: {
+    id: 'grenadier', name: 'Гренадер', weapon: 'gl', hp: 240, speed: 0.97, bullet: 0.9, head: 0.8, blast: 0.7, grenades: 4,
+    hint: 'Пять гранат в барабане. Стреляйте навесом: граната летит по дуге.',
+  },
+};
+
 export const GRENADE = {
   frag: { dmg: 115, radius: 7, fuse: 3.0, speed: 17 },
   at: { dmg: 90, radius: 3.5, vehicle: 340, speed: 14 },
@@ -167,7 +205,7 @@ export function rankFor(xp) {
 
 export const SCORE = {
   kill: 100, head: 25, assist: 40, revive: 100, capture: 200, neutralize: 80, defend: 50,
-  tank: 500, heal: 10, resupply: 10, spot: 15, spotAssist: 20, airship: 800, vehicleDamage: 20,
+  tank: 500, elite: 100, horse: 40, heal: 10, resupply: 10, spot: 15, spotAssist: 20, airship: 800, vehicleDamage: 20,
 };
 
 export const NAMES = [
@@ -186,6 +224,7 @@ export const DEFAULT_SETTINGS = {
 export const WNAME = {
   smg: 'ПП-18', semi: 'СВ-16', lmg: 'РП-15', bolt: 'СН-98', revolver: 'револьвер', pistol: 'пистолет', frag: 'граната', at: 'ПТ-граната',
   shotgun: 'ОР-97', auto: 'АВ-16', hmg: 'СП-08', carbine: 'КК-95', atr: 'ПТР-18', gas: 'газ', gun: 'орудие', car: 'броневик', blast: 'взрыв боеприпасов',
+  flame: 'огнемёт', belt: 'ТП-18', gl: 'гранатомёт', sabre: 'сабля', horse: 'копыта',
   melee: 'штык', arty: 'артиллерия', crush: 'гусеницы', tmg: 'пулемёт танка', tank: 'танк', mg: 'пулемёт', airship: 'цеппелин', fall: 'падение', flare: 'ракета',
 };
 export const MATCH_LENGTH = [
