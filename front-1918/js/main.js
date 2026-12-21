@@ -136,7 +136,7 @@ class Game {
     return {
       sunDir: this.sunDir.clone(), sunCol: new THREE.Color(T.sun), fogCol: new THREE.Color(T.fog),
       skyTop: new THREE.Color(T.skyTop), skyHor: new THREE.Color(T.skyHorizon),
-      wet: T.weather === 'rain' ? 1 : 0, rain: T.weather === 'rain', fogDensity: T.fogDensity ?? (T.weather === 'snow' ? 0.006 : 0.0045),
+      wet: T.weather === 'rain' ? 1 : 0, rain: T.weather === 'rain', grade: T.grade, fogDensity: T.fogDensity ?? (T.weather === 'snow' ? 0.006 : 0.0045),
     };
   }
   // ---------- Погода ----------
@@ -207,13 +207,13 @@ class Game {
   applyQuality() {
     const o = this.g();
     this.quality = o.base;
-    this.gfx.q = o.base;
+    this.gfx.setQuality(o.base, o.aa.startsWith('msaa') || !needsPost(o));
     this.drs = this.drs || 1;
     const S = SHADOW_LEVELS[o.shadows] || null;
     this.shadowCfg = S;
     const tone = TONE[o.tone] || TONE.aces;
     this.renderer.toneMapping = tone.map;
-    this.renderer.toneMappingExposure = tone.exp;
+    this.renderer.toneMappingExposure = tone.exp * (this.world?.theme.grade?.exp ?? 1);
     this.applyPixelRatio();
     this.renderer.shadowMap.enabled = !!S;
     this.renderer.shadowMap.type = S && S.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
@@ -285,6 +285,7 @@ class Game {
     const scene = (this.scene = new THREE.Scene());
     const T = THEMES[def.theme];
     dressTeams(def.theme);
+    this.gfx.setTheme(def.theme, T);
     this.world = new World(def, this.quality, this.gfx);
     scene.add(this.world.group);
     scene.fog = new THREE.Fog(T.fog, T.fogNear, T.fogFar);
@@ -301,7 +302,9 @@ class Game {
     // Отражения и рассеянный свет от неба
     const pm = new THREE.PMREMGenerator(this.renderer);
     const envScene = new THREE.Scene();
-    envScene.add(makeSky(T, 1));
+    const envSky = makeSky(T, 1);
+    envSky.material.uniforms.uGround.value.setHex(T.hemiGround); // снизу отражается земля, а не туман
+    envScene.add(envSky);
     if (this.envRT) this.envRT.dispose();
     this.envRT = pm.fromScene(envScene, 0.02, 1, 600);
     pm.dispose();
@@ -371,10 +374,10 @@ class Game {
     const limit = new Promise((ok) => setTimeout(ok, 15000));
     return (this.ready = Promise.race([Promise.all(jobs), limit]).catch(() => {}).then(() => { if (run === this.warmRun) this.warm = true; }));
   }
-  makeCloth(x, y, z, w = 1.9, h = 1.15) {
-    const geo = new THREE.PlaneGeometry(w, h, 8, 3);
+  makeCloth(x, y, z, w = 1.9, h = 1.15, label = '') {
+    const geo = new THREE.PlaneGeometry(w, h, 14, 5);
     geo.translate(w / 2, 0, 0);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xe8e2d0, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geo, this.gfx.banner(label));
     mesh.position.set(x + 0.06, y, z);
     mesh.castShadow = true;
     this.scene.add(mesh);
@@ -383,25 +386,29 @@ class Game {
     return mesh;
   }
   makeFlag(f, pole) {
-    const cloth = this.makeCloth(pole.x, pole.y + 7.8, pole.z);
+    const cloth = this.makeCloth(pole.x, pole.y + 7.8, pole.z, 2.2, 1.4, f.id);
     const pts = [];
-    for (let i = 0; i <= 56; i++) {
-      const a = (i / 56) * TAU, x = f.x + Math.cos(a) * f.r, z = f.z + Math.sin(a) * f.r;
-      pts.push(new THREE.Vector3(x, this.world.groundAt(x, z, this.world.height(x, z) + 2) + 0.25, z));
+    for (let i = 0; i < 110; i++) {
+      const a = (i / 110) * TAU, x = f.x + Math.cos(a) * f.r, z = f.z + Math.sin(a) * f.r;
+      pts.push(new THREE.Vector3(x, this.world.groundAt(x, z, this.world.height(x, z) + 0.6) + 0.12, z));
     }
-    const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xe8e2d0, transparent: true, opacity: 0.55 }));
+    const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xe8e2d0, transparent: true, opacity: 0.4, depthWrite: false }));
     this.scene.add(ring);
     return { cloth, ring };
   }
   waveCloth(m, t, k = 1) {
-    const pa = m.geometry.attributes.position, b = m.userData.base, w = m.userData.w;
+    const pa = m.geometry.attributes.position, na = m.geometry.attributes.normal, b = m.userData.base, w = m.userData.w;
     for (let i = 0; i < pa.count; i++) {
       const x = b[i * 3], y = b[i * 3 + 1];
       const f = x / w;
-      pa.array[i * 3 + 2] = Math.sin(x * 2.6 - t * 5 + y) * 0.16 * f * k;
-      pa.array[i * 3 + 1] = y - f * f * 0.12;
+      // Две волны бегут к свободному краю, полотнище провисает; нормали — из производной, чтобы складки ловили свет
+      const a = x * 2.6 - t * 5 + y * 0.9, b2 = x * 6.1 - t * 8.3 - y * 1.7, A = 0.17 * f * k, B = 0.045 * f * k;
+      pa.array[i * 3 + 2] = Math.sin(a) * A + Math.sin(b2) * B;
+      pa.array[i * 3 + 1] = y - f * f * 0.14;
+      const dx = Math.cos(a) * A * 2.6 + Math.sin(a) * 0.17 * k / w + Math.cos(b2) * B * 6.1, dy = Math.cos(a) * A * 0.9 - Math.cos(b2) * B * 1.7, l = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+      na.array[i * 3] = -dx * l; na.array[i * 3 + 1] = -dy * l; na.array[i * 3 + 2] = l;
     }
-    pa.needsUpdate = true;
+    pa.needsUpdate = na.needsUpdate = true;
   }
   relColor(team) {
     if (team < 0) return 0xe8e2d0;
@@ -1757,8 +1764,9 @@ class Game {
   render(fp) {
     const r = this.renderer;
     if (this.state === 'menu' || this.state === 'pause') this.updateView();
+    if (fp) this.viewmodel.light(this.camera, this.sunDir, this.world, 1 / 60, this.sun.intensity / (this.world.theme.sunIntensity || 1));
     this.world.cull(this.view, TREE_NEAR[this.g().detail]);
-    this.gfx.time.value = performance.now() / 1000;
+    this.gfx.tick(performance.now() / 1000, this.wx ? smoothstep(0.15, 1, this.wx.k) : 0);
     this.sky.material.uniforms.uTime.value = performance.now() / 1000;
     if (this.grass) this.grass.update(this.camera.position);
     // Тени обновляем не каждый кадр (на средних и высоких настройках)

@@ -2,7 +2,7 @@
 import * as THREE from './three.module.min.js';
 import { GeoBuilder, Noise2D, rng, clamp, smoothstep, lerp, segDist, TAU } from './util.js';
 import { THEMES } from './maps.js';
-import { limb } from './models.js';
+import { limb, lathe } from './models.js';
 import { LodField, splitGeometry, partGeometry } from './lod.js';
 import { CLAY, EXTRA, EXTRA_FP, EXTRA_TREES, railLine, buildRails } from './desert.js';
 
@@ -30,10 +30,27 @@ class MultiBuilder {
 const LEAF_TINT = { palm: [1.0, 1.06, 0.8], birch: [1.3, 1.18, 0.55], willow: [0.92, 1.08, 0.72], bush: [0.9, 1.0, 0.8], spruce: [0.72, 0.9, 0.8], sapling: [1.08, 1.12, 0.78] };
 // Высота и радиус кроны по породам — для отсечения невидимых
 const TREE_SIZE = { palm: [9.2, 3.6], cactus: [2.4, 1.4], dead: [6.6, 2.6], poplar: [9.6, 2], oak: [8.2, 4], pine: [11.2, 2.8], spruce: [10.4, 2.6], birch: [8.6, 2.6], willow: [7.6, 4.4], bush: [2.2, 1.8], sapling: [3.8, 1.3], deadpine: [7.6, 1.3] };
+const HAY = 0x9d9070, IRON_K = 0x4a4640, TENT = {};
 let CARD = null; // карточка листвы
+// Еловая лапа длиной 1: выгнута и свисает к концу, края опущены. Вдоль развёртки сверху вниз — от ствола к кончику
+const BOUGH = [];
+function boughGeo(low) {
+  if (BOUGH[+low]) return BOUGH[+low];
+  const n = low ? 1 : 2, pos = [], nor = [], uv = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, y = 0.1 * t - 0.36 * t * t;
+    for (const s of low ? [-1, 1] : [-1, 0, 1]) { pos.push(s * 0.5, y - Math.abs(s) * 0.13 * (0.4 + t), t); nor.push(0, 1, 0); uv.push(s * 0.5 + 0.5, 1 - t); }
+  }
+  const c = low ? 2 : 3;
+  for (let i = 0; i < n; i++) for (let k = 0; k < c - 1; k++) { const a = i * c + k, b = a + 1, d = a + c, e = d + 1; idx.push(a, d, b, b, d, e); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.userData.uv = true;
+  return (BOUGH[+low] = g);
+}
 const MAT_OPTS = {
   stone: { scale: 0.33, roughness: 0.92 }, brick: { scale: 0.5, roughness: 0.9 }, wood: { scale: 0.55, roughness: 0.85 },
-  roof: { scale: 0.5, roughness: 0.78 }, cloth: { scale: 1.3, roughness: 0.97 }, concrete: { scale: 0.4, roughness: 0.95 },
+  hay: { scale: 0.7, roughness: 1 }, roof: { scale: 0.5, roughness: 0.78 }, cloth: { scale: 1.3, roughness: 0.97 }, concrete: { scale: 0.4, roughness: 0.95 },
   metal: { scale: 0.9, roughness: 0.55, metalness: 0.35 }, adobe: { scale: 0.3, roughness: 0.96 }, sandstone: { scale: 0.42, roughness: 0.93 }, bark: { scale: 0.9, roughness: 0.95 },
   leaves: { scale: 0.7, roughness: 0.9, env: 0.35, instColor: true }, plain: { tex: 'concrete', strength: 0.35, key: 'plain' },
 };
@@ -92,7 +109,7 @@ export class World {
     this.C = {};
     for (const k of ['stone', 'brick', 'roof', 'wood', 'woodDark', 'canvas']) this.C[k] = this.theme[k];
     this.desert = def.theme === 'desert';
-    this.bagCol = def.theme === 'winter' ? 0xa79f8a : this.desert ? 0xb39e72 : 0x9a8a62;
+    this.bagCol = def.theme === 'winter' ? 0xa79f8a : this.desert ? 0xb0a07c : 0x8d8369;
     this.rails = [];
     this.sb = new MultiBuilder(this.kindMap());
 
@@ -983,10 +1000,11 @@ export class World {
         }
         case 'hay': {
           this.beginPiece();
-          this.sb.cyl(1.05, 1.15, 1.3, 8, st.x, y + 0.6, st.z, 0xb3974f, 0, r() * 3);
-          this.sb.dome(1.05, st.x, y + 1.25, st.z, 0xc0a45a, 1, 0.7, 1);
-          this.addCyl(st.x, st.z, y, y + 1.9, 1.1, 'sand');
-          this.endPiece({ strength: 1, x: st.x, z: st.z, rad: 1.1, y0: y, y1: y + 1.9, color: 0xb3974f, hay: true });
+          this.sb.add(lathe([[0.98, -0.2], [1.12, 0.3], [1.2, 0.75], [1.12, 1.2], [0.86, 1.65], [0.48, 2.0], [0.12, 2.2], [0, 2.22]], 16), GeoBuilder.mat(st.x, y, st.z, 0, r() * 3, 0, 1, 1, 0.94), HAY, 0.05);
+          this.sb.cyl(0.03, 0.04, 0.7, 5, st.x, y + 2.4, st.z, C.woodDark);
+          for (let k = 0; k < 6; k++) { const a = r() * TAU, d = 1.15 + r() * 0.5; this.sb.sphere(0.2, st.x + Math.cos(a) * d, y + 0.02, st.z + Math.sin(a) * d, HAY, 1.5, 0.35, 1.1); }
+          this.addCyl(st.x, st.z, y, y + 2.0, 1.1, 'sand');
+          this.endPiece({ strength: 1, x: st.x, z: st.z, rad: 1.2, y0: y, y1: y + 2.1, color: HAY, hay: true });
           break;
         }
         case 'well': {
@@ -1281,6 +1299,38 @@ export class World {
       this.group.add(m);
     }
   }
+  // Шатёр: невысокие стенки, конёк на шестах, откинутый полог, растяжки; внутри нары и ящик
+  wallTent(x, z, yaw, w = 3.3, d = 4.6, wall = 0.95, ridge = 2.45) {
+    const C = this.C, y = this.height(x, z) - 0.06, st = { x, z, yaw }, T = 0.035, col = C.canvas;
+    const shell = (depth, inner, cut) => {
+      const s = new THREE.Shape();
+      const hw = w / 2;
+      s.moveTo(-hw, 0); s.lineTo(-hw, wall); s.lineTo(0, ridge); s.lineTo(hw, wall); s.lineTo(hw, 0);
+      if (inner) { s.lineTo(hw - T, 0); s.lineTo(hw - T, wall - T * 0.5); s.lineTo(0, ridge - T * 1.5); s.lineTo(-hw + T, wall - T * 0.5); s.lineTo(-hw + T, 0); }
+      else if (cut) { s.lineTo(cut, 0); s.lineTo(0.02, ridge - 0.35); s.lineTo(-cut, 0); }
+      return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
+    };
+    const put = (g, lx, ly, lz, ry = 0, c = col) => { const [px, pz] = this.L(st, lx, lz); this.sb.add(g, GeoBuilder.mat(px, y + ly, pz, 0, yaw + ry, 0), c, 0.04); };
+    put(TENT.shell ||= shell(d, true), 0, 0, 0);
+    put(TENT.back ||= shell(0.03, false), 0, 0, d / 2 - 0.03);
+    put(TENT.front ||= shell(0.03, false, 0.85), 0, 0, -d / 2 + 0.02);
+    // Скаты свисают за стенку — тёмная кромка
+    for (const s of [-1, 1]) {
+      const a = Math.atan2(ridge - wall, w / 2), [ex, ez] = this.L(st, s * (w / 2 + 0.07), 0);
+      this.sb.box(0.32, 0.025, d + 0.16, ex, y + wall - 0.04, ez, col, yaw, 0, -s * a, 0.03);
+      const [fx, fz] = this.L(st, s * 0.98, -d / 2 - 0.28);
+      this.sb.box(0.05, 1.35, 0.62, fx, y + 0.72, fz, col, yaw - s * 0.35, 0, s * 0.3, 0.05); // откинутый полог
+      for (const q of [-1, 0, 1]) {
+        const [ax, az] = this.L(st, s * (w / 2 + 0.2), q * d * 0.45), [bx, bz] = this.L(st, s * (w / 2 + 1.35), q * d * 0.52), by = this.height(bx, bz);
+        limb(this.sb.get(0xb8ae94), ax, y + wall - 0.08, az, bx, by + 0.12, bz, 0.008, 0.008, 0xb8ae94, 4);
+        this.sb.box(0.045, 0.32, 0.045, bx, by + 0.08, bz, C.woodDark, yaw, 0, s * 0.35);
+      }
+    }
+    for (const s of [-1, 1]) { const [px, pz] = this.L(st, 0, s * (d / 2 + 0.02)); this.sb.cyl(0.035, 0.04, ridge + 0.25, 6, px, y + ridge / 2 + 0.1, pz, C.woodDark); }
+    const [nx, nz] = this.L(st, -1.05, 0.5); this.sb.box(0.75, 0.08, 1.9, nx, y + 0.42, nz, col, yaw); this.sb.box(0.7, 0.34, 1.8, nx, y + 0.2, nz, C.woodDark, yaw);
+    const [cx, cz] = this.L(st, 1.05, 1.3); this.sb.box(0.7, 0.5, 0.9, cx, y + 0.3, cz, C.wood, yaw + 0.1);
+    this.addBox(x, z, y, y + 2.1, w / 2 - 0.05, d / 2 - 0.1, yaw, 'sand');
+  }
   buildHQs() {
     const C = this.C;
     this.hqBanners = [];
@@ -1289,9 +1339,32 @@ export class World {
       const st = { x: hq.x, z: hq.z, yaw: hq.yaw };
       for (const [lx, lz] of [[-14, 6], [-8, 7], [9, 6], [15, 7]]) {
         const [x, z] = this.L(st, lx, lz);
-        const m = GeoBuilder.mat(x, this.height(x, z) + 0.7, z, -Math.PI / 2, hq.yaw, 0, 1.9, 4.2, 1.5);
-        this.sb.add(this.prism(), m, C.canvas, 0.06);
-        this.addBox(x, z, y, y + 2.2, 1.6, 2.1, hq.yaw, 'sand');
+        this.wallTent(x, z, hq.yaw + (lx < 0 ? 0.12 : -0.1));
+      }
+      // Полевая кухня дымит, рядом стол с картой, козлы с винтовками
+      const [kx, kz] = this.L(st, -4.5, 9.5), ky = this.height(kx, kz), ks = { x: kx, z: kz, yaw: hq.yaw + 0.4 };
+      const K = (lx, ly, lz) => { const [a, b] = this.L(ks, lx, lz); return [a, ky + ly, b]; };
+      this.sb.cyl(0.42, 0.38, 0.7, 12, ...K(0, 0.95, 0), IRON_K); this.sb.cyl(0.44, 0.44, 0.05, 12, ...K(0, 1.32, 0), IRON_K);
+      this.sb.box(0.95, 0.4, 1.5, ...K(0, 0.55, 0.15), IRON_K, ks.yaw);
+      this.sb.cyl(0.08, 0.09, 1.7, 8, ...K(0.25, 1.75, 0.6), IRON_K);
+      for (const s of [-1, 1]) {
+        this.sb.cyl(0.45, 0.45, 0.07, 14, ...K(s * 0.6, 0.45, 0.1), C.woodDark, 0, ks.yaw, Math.PI / 2);
+        this.sb.cyl(0.1, 0.1, 0.12, 8, ...K(s * 0.6, 0.45, 0.1), IRON_K, 0, ks.yaw, Math.PI / 2);
+      }
+      this.addBox(kx, kz, ky, ky + 1.4, 0.7, 0.9, ks.yaw, 'metal');
+      const [sx, sy, sz] = K(0.25, 2.7, 0.6);
+      this.smokers.push({ x: sx, y: sy, z: sz });
+      const [tx, tz] = this.L(st, 5.5, 3.5), ty = this.height(tx, tz), ts = { x: tx, z: tz, yaw: hq.yaw - 0.3 }, Q = (lx, lz) => this.L(ts, lx, lz);
+      this.sb.box(1.7, 0.06, 0.95, tx, ty + 0.8, tz, C.wood, ts.yaw);
+      for (const [a, b] of [[-0.75, -0.4], [0.75, -0.4], [-0.75, 0.4], [0.75, 0.4]]) { const [u, w] = Q(a, b); this.sb.box(0.07, 0.85, 0.07, u, ty + 0.4, w, C.woodDark, ts.yaw); }
+      this.sb.box(1.1, 0.012, 0.7, tx, ty + 0.84, tz, 0xb8ae94, ts.yaw + 0.08);
+      { const [u, w] = Q(0.62, -0.28); this.sb.cyl(0.05, 0.06, 0.2, 8, u, ty + 0.93, w, IRON_K); }
+      this.addBox(tx, tz, ty, ty + 0.85, 0.85, 0.48, ts.yaw, 'wood');
+      const [px0, pz0] = this.L(st, 11.5, 0.5), py0 = this.height(px0, pz0);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * TAU, bx = px0 + Math.cos(a) * 0.42, bz = pz0 + Math.sin(a) * 0.42;
+        limb(this.sb.get(C.wood), bx, py0 + 0.02, bz, px0 + Math.cos(a) * 0.17, py0 + 0.72, pz0 + Math.sin(a) * 0.17, 0.035, 0.024, C.wood, 6);
+        limb(this.sb.get(IRON_K), px0 + Math.cos(a) * 0.17, py0 + 0.72, pz0 + Math.sin(a) * 0.17, px0 - Math.cos(a) * 0.03, py0 + 1.26, pz0 - Math.sin(a) * 0.03, 0.014, 0.01, IRON_K, 5);
       }
       for (const [lx, lz] of [[-18, -4], [18, -3], [4, 9]]) {
         const [x, z] = this.L(st, lx, lz);
@@ -1383,6 +1456,9 @@ export class World {
     if (EXTRA_TREES[type]) return { trunk, crown, leaf: EXTRA_TREES[type](trunk, crown, low, rr) || 'leaves' };
     const branch = (...a) => { if (!low || a[6] >= 0.1) limb(trunk, ...a.slice(0, 9), low ? 5 : a[9]); };
     const card = (m, j) => crown.add(plane, m, 0xffffff, j);
+    const flare = { oak: 0.4, willow: 0.5, birch: 0.2, poplar: 0.26, pine: 0.27, spruce: 0.23, dead: 0.3, deadpine: 0.26 }[type] || 0;
+    // Хвойная лапа: от точки наружу под углом a, длиной L, наклон tilt (вверх — плюс)
+    const bough = (x, y, z, a, L, w, tilt, j) => crown.add(boughGeo(low), GeoBuilder.mat(x, y, z, -tilt, a, 0, L * w, L, L), 0xffffff, j);
     // Нормали карточек — наружу от оси кроны и вверх: листва освещается объёмно с обеих сторон
     const outNormals = (b, start, cx, cy, cz, up) => {
       for (let k = start; k < b.pos.length; k += 3) {
@@ -1393,7 +1469,7 @@ export class World {
     // Пучок карточек листвы; нормали смотрят от центра кроны, чтобы листва освещалась объёмно
     const clump = (cx, cy, cz, rad, n, size) => {
       const b = crown, start = b.pos.length;
-      if (low) { n = Math.max(2, Math.round(n * 0.3)); size *= 1.7; }
+      if (low) { n = Math.max(2, Math.round(n * 0.3)); size *= 1.7; } else { n = Math.round(n * 1.35); size *= 0.92; }
       for (let i = 0; i < n; i++) {
         const a = rr() * TAU, el = (rr() - 0.5) * 1.2, d = rad * Math.cbrt(rr()) * (low ? 0.6 : 0.8);
         const px = cx + Math.cos(a) * Math.cos(el) * d, py = cy + Math.sin(el) * d * 0.7, pz = cz + Math.sin(a) * Math.cos(el) * d;
@@ -1433,32 +1509,37 @@ export class World {
       clump(0, 5.6, 0, 1.9, 18, 1.9);
       clump(0, 6.7, 0, 1.4, 11, 1.6);
     } else if (type === 'pine') {
+      // Сосна: высокий голый ствол с сухими сучками, крона — плоские «подушки» хвои на изогнутых ветвях
       needles = true;
-      branch(0, 0, 0, 0, 10.6, 0, 0.28, 0.05, trunkCol, 10);
-      for (let i = 0; i < 7; i++) {
-        const y = 1.9 + i * 1.15, R = 2.6 - i * 0.33, n = low ? 4 : 9 - Math.floor(i / 2), w = low ? 1.9 : 0.9;
+      limb(trunk, 0, 0, 0, 0.12, 6.2, 0.05, 0.27, 0.17, trunkCol, low ? 6 : 11);
+      limb(trunk, 0.12, 6.1, 0.05, 0.02, 10.7, -0.05, 0.172, 0.05, 0x7a5236, low ? 5 : 9);
+      if (!low) for (let k = 0; k < 7; k++) { const a = rr() * TAU, y = 2 + k * 0.6, L = 0.35 + rr() * 0.5; branch(0.03, y, 0.02, Math.cos(a) * L, y + 0.1 + rr() * 0.2, Math.sin(a) * L, 0.035, 0.012, deadCol, 4); }
+      const T = low ? 8 : 12;
+      for (let i = 0; i < T; i++) {
+        const t = i / (T - 1), y = 5.2 + t * 5.0, L = (2.5 - t * 1.75) * (0.8 + rr() * 0.4), a = i * 2.4 + rr() * 0.6, ca = Math.cos(a), sa = Math.sin(a), up = 0.35 + t * 0.35;
+        branch(0.05, y, 0.02, ca * L * 0.75, y + up, sa * L * 0.75, 0.08 - t * 0.04, 0.025, 0x6b4a34, 5);
+        const n = low ? 4 : 9;
         for (let k = 0; k < n; k++) {
-          const a = (k / n) * TAU + i * 0.4 + rr() * 0.3, ca = Math.cos(a), sa = Math.sin(a);
-          branch(0, y + 0.3, 0, ca * R * 0.85, y - 0.3, sa * R * 0.85, 0.05, 0.015, trunkCol, 4);
-          // Свисающая лапа: карточка хвои от ствола наружу и вниз
-          card(GeoBuilder.mat(ca * R * 0.48, y - 0.1, sa * R * 0.48, -(Math.PI / 2 + 0.35 + rr() * 0.15), Math.atan2(-ca, -sa), Math.PI, R * w, R * 1.08, 1), 0.12);
+          const b1 = a + (k / n) * TAU + rr() * 0.4, R = (1.1 - t * 0.35) * (0.8 + rr() * 0.4) * (low ? 1.3 : 1);
+          bough(ca * L * 0.72, y + up + rr() * 0.12, sa * L * 0.72, b1, R, low ? 1.5 : 1, 0.28 + rr() * 0.3, 0.12);
         }
       }
-      for (let k = 0; k < (low ? 2 : 3); k++) card(GeoBuilder.mat(0, 10.1, 0, 0, (k * Math.PI) / (low ? 2 : 3), Math.PI, 1.3, 1.9, 1), 0.08);
-      outNormals(crown, 0, 0, 0, 0, 0.8);
+      for (let k = 0; k < (low ? 3 : 6); k++) bough(0, 10.4, -0.03, (k / (low ? 3 : 6)) * TAU, 0.85, 1, 0.75 + rr() * 0.3, 0.1);
+      outNormals(crown, 0, 0, 0, 0, 1.1);
     } else if (type === 'spruce') {
-      // Ель: плотные ярусы лап конусом почти до земли
+      // Ель: частые ярусы опущенных лап конусом почти до земли, верхушка острая
       needles = true;
-      branch(0, 0, 0, 0, 9.6, 0, 0.24, 0.04, trunkCol, 9);
-      for (let i = 0; i < 9; i++) {
-        const y = 1.0 + i * 0.95, R = 2.35 * (1 - i / 10.5), n = low ? 4 : Math.max(5, 10 - i), w = low ? 1.8 : 0.95;
+      branch(0, 0, 0, 0, 10.2, 0, 0.23, 0.02, trunkCol, 9);
+      const T = low ? 11 : 17;
+      for (let i = 0; i < T; i++) {
+        const t = i / (T - 1), y = 0.75 + Math.pow(t, 0.95) * 9.1, R = 2.55 * Math.pow(1 - t * 0.96, 0.9) + 0.16, n = low ? (i > 7 ? 4 : 6) : Math.max(4, Math.round(4 + R * 2.7)), w = low ? 1.35 : 0.82;
         for (let k = 0; k < n; k++) {
-          const a = (k / n) * TAU + i * 0.55 + rr() * 0.25, ca = Math.cos(a), sa = Math.sin(a);
-          card(GeoBuilder.mat(ca * R * 0.5, y - 0.28, sa * R * 0.5, -(Math.PI / 2 + 0.5 + rr() * 0.12), Math.atan2(-ca, -sa), Math.PI, R * w, R * 1.15, 1), 0.12);
+          const a = (k / n) * TAU + i * 1.1 + rr() * 0.4;
+          bough(0, y + (rr() - 0.5) * 0.25, 0, a, R * (0.82 + rr() * 0.3), w * (1 + t * 0.4), -0.12 + t * 0.75 - rr() * 0.14, 0.14);
         }
       }
-      for (let k = 0; k < (low ? 2 : 3); k++) card(GeoBuilder.mat(0, 9.4, 0, 0, (k * Math.PI) / (low ? 2 : 3), Math.PI, 0.9, 1.5, 1), 0.08);
-      outNormals(crown, 0, 0, 0, 0, 0.8);
+      for (let k = 0; k < 3; k++) bough(0, 9.75, 0, (k / 3) * TAU + 0.4, 0.72, 0.7, 1.25, 0.08);
+      outNormals(crown, 0, 0, 0, 0, 0.75);
     } else if (type === 'birch') {
       // Берёза: белый ствол с тёмными отметинами, лёгкая свисающая крона
       branch(0, 0, 0, 0.12, 7.6, 0.06, 0.2, 0.06, 0xd9d5c8, 9);
@@ -1473,8 +1554,9 @@ export class World {
         branch(0.06, h, 0.03, ex, ey, ez, 0.06, 0.02, 0xcfcabb, 5);
         ends.push([ex, ey, ez]);
       }
-      for (const [x, y, z] of ends) { clump(x, y, z, 1.0, 9, 1.15); clump(x * 1.25, y - 0.7, z * 1.25, 0.7, 5, 1.0); }
-      clump(0.1, 7.3, 0.05, 1.1, 10, 1.2);
+      for (const [x, y, z] of ends) { clump(x, y, z, 1.15, 10, 1.15); clump(x * 1.3, y - 0.75, z * 1.3, 0.8, 7, 1.0); clump(x * 0.45, y + 0.35, z * 0.45, 0.9, 6, 1.1); }
+      clump(0.1, 7.4, 0.05, 1.15, 12, 1.15);
+      clump(0.1, 8.3, 0.05, 0.6, 5, 0.95);
     } else if (type === 'willow') {
       // Ива: толстый наклонный ствол, раскидистая крона и свисающие пряди
       branch(0, 0, 0, 0.3, 2.6, 0.1, 0.5, 0.34, trunkCol, 12);
@@ -1512,6 +1594,29 @@ export class World {
       for (let i = 0; i < 9; i++) {
         const a = rr() * TAU, y = 2.2 + i * 0.55, L = 0.6 + rr() * 0.6;
         branch(0, y, 0, Math.cos(a) * L, y - 0.15, Math.sin(a) * L, 0.035, 0.01, 0x3d342c, 4);
+      }
+    }
+    // Комель шире ствола и уходит в землю корнями
+    if (!low && flare) for (let k = 0; k < 5; k++) { const a = (k / 5) * TAU + rr() * 0.5; limb(trunk, 0, 0.62, 0, Math.cos(a) * flare * 1.9, -0.05, Math.sin(a) * flare * 1.9, flare * 0.62, flare * 0.3, type === 'birch' ? 0x6d675c : trunkCol, 5); }
+    // В глубине кроны и снизу темнее: без этого листва выглядит плоской
+    if (crown.pos.length) {
+      const P = crown.pos, C = crown.col; let x0 = 0, z0 = 0, y0 = 1e9, y1 = -1e9;
+      for (let k = 0; k < P.length; k += 3) { x0 += P[k]; z0 += P[k + 2]; y0 = Math.min(y0, P[k + 1]); y1 = Math.max(y1, P[k + 1]); }
+      x0 /= P.length / 3; z0 /= P.length / 3;
+      let rm = 0;
+      for (let k = 0; k < P.length; k += 3) rm = Math.max(rm, Math.hypot(P[k] - x0, P[k + 2] - z0));
+      for (let k = 0; k < P.length; k += 3) {
+        const h = (P[k + 1] - y0) / (y1 - y0), wide = needles ? Math.max(0.3, (1 - h) * rm + 0.25) : rm, q = Math.hypot(P[k] - x0, P[k + 2] - z0) / wide;
+        const sh = needles ? 0.42 + 0.68 * smoothstep(0.1, 0.95, q) : (0.55 + 0.5 * smoothstep(0.2, 0.95, Math.hypot(q, Math.max(0, h * 2 - 1)))) * (0.8 + 0.25 * h);
+        C[k] *= sh; C[k + 1] *= sh; C[k + 2] *= sh;
+      }
+      // Зимой на лапах лежит снег: у каждой своя доля, гуще к середине. Цвет вершины делим на оттенок хвои
+      if (needles && this.def.theme === 'winter') {
+        const per = low ? 4 : 9, W = [9.5, 6.6, 8.2];
+        for (let v = 0; v < P.length / 3; v += per) {
+          const s = Math.max(0, rr() * 1.35 - 0.3);
+          for (let i = 0; i < per; i++) { const mid = low ? 0.55 : i % 3 === 1 ? 1 : 0.3, along = low ? (i > 1 ? 0.8 : 0.4) : [0.35, 1, 0.7][(i / 3) | 0], a = clamp(s * mid * along, 0, 0.9), k = (v + i) * 3; for (let q = 0; q < 3; q++) C[k + q] = lerp(C[k + q], W[q] * 0.8, a); }
+        }
       }
     }
     return { trunk, crown, leaf: needles ? 'needles' : 'leaves' };
@@ -1577,7 +1682,8 @@ export class World {
     const C = this.C, m = new Map();
     const set = (k, ...hs) => hs.forEach((h) => m.set(h, k));
     set('concrete', 0x8a8a82, 0x7d7d76, 0x7d7a74, 0x8c8a86, 0xe8eef2);
-    set('cloth', 0x9a8a62, 0xa79f8a, this.bagCol, C.canvas, 0xb3974f, 0xc0a45a, 0xb8ae94);
+    set('cloth', 0x9a8a62, 0x8d8369, 0xa79f8a, this.bagCol, C.canvas, 0xb8ae94);
+    set('hay', HAY);
     set('metal', 0x5a5c4c, 0x4a4640, 0x4f4235, 0x2e2924, 0x9a7b3f, 0x8a8172);
     set('wood', C.wood, C.woodDark, 0x7a5c3c, 0x3b3128, 0x6b4a2c);
     set('roof', C.roof);
@@ -1611,10 +1717,11 @@ export class World {
     if (th === 'winter') return rv < 0.25 ? 1 : rv < 0.33 ? 2 : rv < 0.4 ? 3 : 0;
     if (th === 'desert') return rv < 0.16 ? 1 : rv < 0.22 ? 2 : rv < 0.42 ? 3 : 0;
     const patch = n.get(x * 0.045 + 77, z * 0.045 - 31), tall = n.get(x * 0.06 - 13, z * 0.06 + 55);
-    if (patch > 0.36 && rv < 0.55) return 2;
-    if (rv < 0.025) return 2;
-    if (tall > 0.22 && rv > 0.5) return 1;
-    if (rv > (th === 'forest' ? 0.7 : 0.94)) return 3;
+    if (patch > 0.36 && rv < 0.3) return 2;
+    if (rv < 0.012) return 2;
+    // Папоротник — куртинами в тени, на лугу изредка
+    if (rv > (th === 'forest' ? 0.985 - 0.33 * smoothstep(0.02, 0.4, n.get(x * 0.07 + 21, z * 0.07 + 8)) : 0.988)) return 3;
+    if (tall > 0.22 && rv > 0.55) return 1;
     return 0;
   }
   // Близость к воде: у колодца трава зелёная и густая, дальше — сухие кустики
@@ -1623,11 +1730,11 @@ export class World {
     return o ? 1 - smoothstep(o.r * 0.45, o.r, Math.hypot(x - o.x, z - o.z)) : 0;
   }
   tintAt(x, z) {
-    if (this.def.theme === 'winter') return [0.62, 0.52, 0.34];
+    if (this.def.theme === 'winter') return [0.6, 0.55, 0.43];
     if (this.desert) { const g = this.greenAt(x, z); return [lerp(0.86, 0.42, g), lerp(0.7, 0.55, g), lerp(0.42, 0.2, g)]; }
     const n = this.noise.get(x * 0.05 + 9, z * 0.05) * 0.5 + 0.5, m = this.noise.get(x * 0.2, z * 0.2 + 4) * 0.5 + 0.5;
-    if (this.def.theme === 'forest') return [lerp(0.15, 0.27, n) + m * 0.04, lerp(0.3, 0.42, n), lerp(0.06, 0.1, n)];
-    return [lerp(0.2, 0.4, n) + m * 0.05, lerp(0.27, 0.36, n), lerp(0.07, 0.11, n)];
+    if (this.def.theme === 'forest') return [lerp(0.17, 0.3, n) + m * 0.05, lerp(0.26, 0.36, n), lerp(0.075, 0.12, n)];
+    return [lerp(0.2, 0.36, n) + m * 0.06, lerp(0.24, 0.32, n), lerp(0.09, 0.15, n)];
   }
 
   // ---------- Меши ----------
@@ -1714,7 +1821,7 @@ export class World {
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeVertexNormals();
     g.computeBoundingSphere();
-    const tmat = textured ? this.gfx.terrain(winter ? ['snow', 'slush', 'dirt', 'rock'] : desert ? ['sand', 'clay', 'gravel', 'ochre'] : ['grass', 'mud', 'dirt', 'rock'], { rough: winter ? [0.8, 0.75, 0.9, 0.85] : desert ? [0.94, 0.92, 0.95, 0.9] : [0.95, 0.62, 0.9, 0.85] }) : this.mat();
+    const tmat = textured ? this.gfx.terrain(winter ? ['snow', 'slush', 'dirt', 'rock'] : desert ? ['sand', 'clay', 'gravel', 'ochre'] : ['grass', 'mud', 'dirt', 'rock'], { rough: winter ? [0.8, 0.75, 0.9, 0.85] : desert ? [0.94, 0.92, 0.95, 0.9] : [0.95, 0.62, 0.9, 0.85], micro: winter ? [0.28, 0.6, 1, 0.8] : desert ? [0.5, 0.5, 0.9, 0.7] : [0.35, 0.9, 1, 0.8] }) : this.mat();
     // Рельеф режем на квадраты по 75 м: рисуются только те, что в кадре. Рисуем его после построек —
     // закрытые ими пиксели земли (самый дорогой материал) видеокарта пропустит
     this.terrainMesh = { geometry: g };

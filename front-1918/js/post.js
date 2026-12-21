@@ -35,10 +35,10 @@ export const SHADOW_LEVELS = [
 // Трава: радиус вокруг камеры, плотность, предел числа пучков
 export const GRASS_LEVELS = [
   null,
-  { r: 20, d: 0.45, cap: 5000 },
-  { r: 30, d: 0.8, cap: 14000 },
-  { r: 42, d: 1.1, cap: 30000 },
-  { r: 58, d: 1.4, cap: 70000 },
+  { r: 20, d: 1.0, cap: 5000 },
+  { r: 32, d: 2.1, cap: 14000 },
+  { r: 45, d: 3.4, cap: 40000 },
+  { r: 60, d: 4.2, cap: 90000 },
 ];
 export const TONE = {
   aces: { map: THREE.ACESFilmicToneMapping, exp: 1.05 },
@@ -245,12 +245,14 @@ const DofShader = {
     }`,
 };
 
-// Цветокоррекция и «плёнка»: резкость, хроматическая аберрация, сепия, виньетка, зерно, красный край при ранении
+// Цветокоррекция и «плёнка»: резкость, контраст и насыщенность карты, холодные тени и тёплый свет, виньетка, зерно,
+// красный край при ранении
 const GradeShader = {
-  uniforms: () => ({ tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.9 }, uGrain: { value: 0.012 }, uSepia: { value: 0.1 }, uDamage: { value: 0 },
+  uniforms: () => ({ tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.4 }, uGrain: { value: 0.012 }, uDamage: { value: 0 },
+    uCon: { value: 0.3 }, uSat: { value: 1.1 }, uLow: { value: new THREE.Vector3() }, uHigh: { value: new THREE.Vector3() },
     uSharp: { value: 0.3 }, uCA: { value: 0.0 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } }),
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain, uSepia, uDamage, uSharp, uCA; uniform vec2 uTexel;
+    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain, uDamage, uSharp, uCA, uCon, uSat; uniform vec2 uTexel; uniform vec3 uLow, uHigh;
     varying vec2 vUv;
     void main() {
       vec2 d = vUv - 0.5;
@@ -262,8 +264,12 @@ const GradeShader = {
         c.rgb = max(c.rgb + (c.rgb - nb * 0.25) * uSharp, 0.0);
       }
       float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-      c.rgb = mix(c.rgb, vec3(l * 1.08, l * 0.99, l * 0.86), uSepia);
-      c.rgb = (c.rgb - 0.5) * 1.05 + 0.5;
+      // Сочность добавляем только блёклым цветам, контраст — в основном по яркости: иначе жёлтое становится лимонным
+      float hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / (hi + 0.02);
+      c.rgb = clamp(mix(vec3(l), c.rgb, 1.0 + (uSat - 1.0) * (1.0 - sat) * 2.0 - max(sat - 0.5, 0.0) * 0.22), 0.0, 1.0);
+      vec3 cs = c.rgb * c.rgb * (3.0 - 2.0 * c.rgb);
+      c.rgb = mix(c.rgb, mix(c.rgb * (l * (3.0 - 2.0 * l)), cs, 0.35), uCon);
+      c.rgb += uLow * (1.0 - l) * (1.0 - l) + uHigh * l * l;
       c.rgb *= 1.0 - dot(d, d) * uVignette;
       c.rgb = mix(c.rgb, vec3(l * 0.9, l * 0.15, l * 0.1), uDamage * smoothstep(0.1, 0.7, length(d)));
       float n = fract(sin(dot(vUv * vec2(12.9898, 78.233) + fract(uTime) * 17.0, vec2(1.0, 1.7))) * 43758.5453);
@@ -394,10 +400,13 @@ export class Post {
     this.grade = add(shaderPass(GradeShader));
     const g = this.grade.uniforms;
     g.uSharp.value = o.sharpen || 0;
-    g.uGrain.value = o.film ? 0.014 : 0;
-    g.uCA.value = o.film ? 0.0025 : 0;
-    g.uVignette.value = o.film ? 0.95 : 0.55;
-    g.uSepia.value = o.film ? 0.1 : 0.04;
+    g.uGrain.value = o.film ? 0.012 : 0.004;
+    g.uCA.value = o.film ? 0.0007 : 0;
+    g.uVignette.value = o.film ? 0.42 : 0.25;
+    const gr = env.grade || {};
+    g.uCon.value = gr.con ?? 0.3; g.uSat.value = gr.sat ?? 1.1;
+    if (gr.low) g.uLow.value.set(...gr.low);
+    if (gr.high) g.uHigh.value.set(...gr.high);
     if (o.aa === 'smaa') this.smaa = add(new SMAAPass(size.x, size.y));
     else if (o.aa === 'fxaa') this.fxaa = add(new ShaderPass(FXAAShader));
     this.prevVP = new THREE.Matrix4();

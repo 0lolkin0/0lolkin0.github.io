@@ -9,23 +9,26 @@ export const THEMES = {
     grass: 0x67753f, grass2: 0x7d8248, mud: 0x5f4b37, mud2: 0x4d3c2c, dark: 0x352a20, road: 0x7d6a52,
     stone: 0x9a9284, brick: 0x8c6a55, roof: 0x6e3f30, wood: 0x6b5238, woodDark: 0x4a3826, canvas: 0x8f8668,
     leaves: [0x6f7a3a, 0x8d8a3e, 0x9a7a35], water: 0x3d4a4c, weather: 'rain',
+    dust: 0x5a4a36, dustK: 0.45, cloudShade: 0.3, grade: { exp: 1.2, con: 0.3, sat: 1.12, low: [-0.006, 0.0, 0.012], high: [0.02, 0.008, -0.016] },
   },
   winter: {
-    skyTop: 0x8aa0b8, skyHorizon: 0xdde3e9, fog: 0xd2d9e0, fogNear: 30, fogFar: 240,
+    skyTop: 0x6f8fb4, skyHorizon: 0xccd7e2, fog: 0xbdc9d6, fogNear: 40, fogFar: 300, fogDensity: 0.0034,
     cloudLight: 0xf2f4f6, cloudDark: 0x9ba2ab, cloudCover: 0.36,
-    sun: 0xfff6ea, sunIntensity: 1.7, sunDir: [0.4, 0.62, -0.5], hemiSky: 0xdfe8f0, hemiGround: 0x8d8a88, hemiIntensity: 1.35,
+    sun: 0xffedd2, sunIntensity: 2.1, sunDir: [0.5, 0.45, -0.5], hemiSky: 0xbfd2e8, hemiGround: 0x8d929a, hemiIntensity: 0.85,
     grass: 0xe6ecf1, grass2: 0xd5dde5, mud: 0xb4b3ae, mud2: 0x8e877f, dark: 0x6a6058, road: 0xa79f95,
     stone: 0x8c8a86, brick: 0x7d6b60, roof: 0xdfe5ea, wood: 0x6a5137, woodDark: 0x4a3826, canvas: 0xb8b29c,
     leaves: [0x2f4a35, 0x3a5640, 0x29402f], water: 0x7c8c96, weather: 'snow',
+    dust: 0xeaf1f7, dustK: 0.92, cloudShade: 0.24, grade: { exp: 0.84, con: 0.42, sat: 1.12, low: [-0.012, 0.0, 0.03], high: [0.018, 0.008, -0.01] },
   },
   // Рассвет в лесу: низкое тёплое солнце, длинные тени, туман между стволами, листопад
   forest: {
-    skyTop: 0x7f9bb8, skyHorizon: 0xf0d9b0, fog: 0xd9c9a4, fogNear: 22, fogFar: 215,
+    skyTop: 0x7f9bb8, skyHorizon: 0xf0d9b0, fog: 0xcfc09c, fogNear: 28, fogFar: 245,
     cloudLight: 0xfff0d8, cloudDark: 0xa39a8e, cloudCover: 0.5,
     sun: 0xffd9a0, sunIntensity: 2.4, sunDir: [-0.62, 0.36, -0.42], hemiSky: 0xc9d4d6, hemiGround: 0x4a4a32, hemiIntensity: 1.15,
     grass: 0x55702f, grass2: 0x6f8238, mud: 0x54432f, mud2: 0x45372a, dark: 0x2e2a1e, road: 0x77664c,
     stone: 0x8f8a7c, brick: 0x8a6650, roof: 0x5a4332, wood: 0x6b5238, woodDark: 0x4a3826, canvas: 0x8f8668,
-    leaves: [0x4f7a32, 0x64883a, 0x7d8f3a, 0xa08a34], water: 0x3f4d48, weather: 'leaves', wind: 0.8, fogDensity: 0.0075,
+    leaves: [0x4f7a32, 0x64883a, 0x7d8f3a, 0xa08a34], water: 0x3f4d48, weather: 'leaves', wind: 0.8, fogDensity: 0.0052,
+    dust: 0x55652b, dustK: 0.62, cloudShade: 0.25, grade: { exp: 1.14, con: 0.32, sat: 1.1, low: [-0.008, 0.004, 0.014], high: [0.022, 0.01, -0.02] },
   },
   // Послеполуденная пустыня: глубокое небо, пыльный горизонт, жёсткие тени; временами налетает песчаная буря
   desert: {
@@ -35,6 +38,7 @@ export const THEMES = {
     grass: 0xd0a96e, grass2: 0xc2955b, mud: 0xa47c4b, mud2: 0x8f6c46, dark: 0x6b4f33, road: 0xa88860,
     stone: 0xb59c74, brick: 0xa8764e, roof: 0x8a5a3c, wood: 0x7b5f41, woodDark: 0x54402c, canvas: 0xc2b189,
     leaves: [0x6d8a3e, 0x7e9446, 0x86904a], water: 0x5f8a8c, weather: 'sand', wind: 1.2, fogDensity: 0.0042,
+    dust: 0xc7a267, dustK: 0.66, cloudShade: 0.34, grade: { exp: 1.04, con: 0.3, sat: 1.06, low: [-0.004, 0.002, 0.018], high: [0.016, 0.006, -0.012] },
   },
 };
 

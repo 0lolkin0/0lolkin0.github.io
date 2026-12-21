@@ -1,3 +1,4 @@
+import { pbr } from './util.js';
 // Баланс и справочники: стороны, классы, оружие, сложность, звания
 export const TEAMS = [
   {
@@ -25,7 +26,7 @@ const DRESS = {
 };
 const BASE_DRESS = TEAMS.map((t) => ({ ...t }));
 export function dressTeams(theme) {
-  TEAMS.forEach((t, i) => { for (const k of ['uniform', 'uniformDark', 'puttee', 'helmetColor', 'tank', 'tankDark']) t[k] = ((DRESS[theme] || [])[i] || BASE_DRESS[i])[k]; });
+  TEAMS.forEach((t, i) => { for (const k of ['uniform', 'uniformDark', 'puttee', 'helmetColor', 'tank', 'tankDark']) t[k] = ((DRESS[theme] || [])[i] || BASE_DRESS[i])[k]; pbr(t.helmetColor, 0.25, 0.55, 1); });
 }
 
 // Разброс — в градусах (половина угла конуса). Урон: [вблизи, вдали], спад между fall[0] и fall[1] метров

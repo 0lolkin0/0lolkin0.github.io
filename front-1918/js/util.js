@@ -143,12 +143,18 @@ function rockGeo(k, detail) {
   g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
   return g;
 }
+// Из чего сделана деталь — по её цвету: металличность, шероховатость, узор (1 — сталь, 2 — дерево, 3 — гладкое, 4 — кожа)
+// и цвет под светом. У стали он светлее краски в списке: металл сам почти не рассеивает, его видно по отражениям
+const PBR = new Map();
+export function pbr(color, metal, rough, pattern = 0, tint = color) { PBR.set(color, [tint, Math.round(metal * 255), Math.round(rough * 255), Math.round(pattern * 63.75)]); }
+
 export class GeoBuilder {
-  constructor() { this.pos = []; this.norm = []; this.col = []; this.uv = []; this.idx = []; }
+  constructor() { this.pos = []; this.norm = []; this.col = []; this.uv = []; this.idx = []; this.pb = []; }
   get vertexCount() { return this.pos.length / 3; }
   add(geo, matrix, color, jitter = 0) {
     const g = rawOf(geo), P = g.pos, Q = g.norm, e = matrix.elements, m = _nm.getNormalMatrix(matrix).elements;
-    _c.set(color);
+    const mp = PBR.get(color);
+    _c.set(mp ? mp[0] : color);
     if (jitter) {
       const k = 1 + (Math.random() * 2 - 1) * jitter;
       _c.r *= k; _c.g *= k; _c.b *= k;
@@ -161,6 +167,10 @@ export class GeoBuilder {
       const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
       norm.push(nx / l, ny / l, nz / l);
       col.push(cr, cg, cb);
+    }
+    if (mp) {
+      while (this.pb.length < base * 4) this.pb.push(0);
+      for (let i = 0; i < P.length; i += 3) this.pb.push(mp[1], mp[2], mp[3], 0);
     }
     if (g.uv) {
       while (this.uv.length < base * 2) this.uv.push(0);
@@ -218,6 +228,7 @@ export class GeoBuilder {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.norm, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
     if (this.uv.length) g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    if (this.pb.length) { while (this.pb.length < this.vertexCount * 4) this.pb.push(0); g.setAttribute('aPbr', new THREE.Uint8BufferAttribute(this.pb, 4, true)); }
     g.setIndex(this.vertexCount > 65535 ? new THREE.Uint32BufferAttribute(this.idx, 1) : new THREE.Uint16BufferAttribute(this.idx, 1));
     g.computeBoundingSphere();
     return g;

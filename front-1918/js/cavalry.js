@@ -483,7 +483,7 @@ function tackGeo(team) {
 // ---------- Отрисовка ----------
 export class HorseRenderer {
   constructor(scene, max, gfx) {
-    const mat = gfx ? gfx.triplanar('fabric', { local: true, scale: 4, roughness: 0.62, strength: 0.28, env: 0.55, bump: 0.004, key: 'horse' }) : new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mat = gfx ? gfx.triplanar('fabric', { local: true, scale: 4, roughness: 0.62, strength: 0.28, env: 0.55, bump: 0.35, key: 'horse' }) : new THREE.MeshLambertMaterial({ vertexColors: true });
     const tackMat = gfx ? gfx.triplanar('fabric', { local: true, scale: 5, roughness: 0.88, strength: 0.7, env: 0.5 }) : mat;
     this.meshes = [];
     const mk = (geo, n, name, tint) => {

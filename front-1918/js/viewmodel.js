@@ -10,6 +10,7 @@ const SABRE = { muzzle: [0, 0, -0.9], H: 0, rearZ: 0 };
 // К этому оружию штык не примкнуть
 const NO_BAYONET = new Set(['lmg', 'hmg', 'atr', 'flame', 'belt', 'gl', 'sabre']);
 
+const _q = new THREE.Quaternion(), _e = new THREE.Euler();
 export class ViewModel {
   constructor(gfx) {
     this.gfx = gfx;
@@ -30,6 +31,7 @@ export class ViewModel {
       // Свет вспышки прибавляется к кадру, а покрытие (альфа) не меняет — иначе за ней пропадал бы фон
       blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor });
     this.flashMat.color.setScalar(3);
+    this.sunI = 1.8; this.hemiI = 1.2; this.toSun = 1; this.toSky = 1; this.sunK = 1; this.skyK = 1; this.probe = 0;
     this.bobT = 0; this.kickZ = 0; this.kickR = 0; this.flashT = 0;
     this.swayX = 0; this.swayY = 0;
     this.visible = true;
@@ -38,6 +40,7 @@ export class ViewModel {
     const T = world.theme;
     this.hemi.color.setHex(T.hemiSky); this.hemi.groundColor.setHex(T.hemiGround);
     this.dir.color.setHex(T.sun);
+    this.sunI = T.sunIntensity; this.hemiI = T.hemiIntensity;
     this.scene.environment = envMap || null;
     // Рукава — по форме театра: на другой карте модели рук собираются заново
     if (this.theme !== world.def.theme) {
@@ -45,6 +48,25 @@ export class ViewModel {
       for (const k in this.models) { this.scene.remove(this.models[k]); this.models[k].traverse((o) => { if (o.geometry && o.geometry !== this.flashGeo) o.geometry.dispose(); }); }
       this.models = {}; this.cur = null;
     }
+  }
+  // Свет на оружии — тот же, что в мире: солнце и отражения неба поворачиваются вместе с головой, в тени и под крышей темнее
+  light(cam, sunDir, world, dt, k) {
+    _q.copy(cam.quaternion).invert();
+    this.dir.position.copy(sunDir).applyQuaternion(_q);
+    this.hemi.position.set(0, 1, 0).applyQuaternion(_q);
+    _e.setFromRotationMatrix(cam.matrixWorld);
+    this.scene.environmentRotation.set(-_e.x, -_e.y, -_e.z);
+    if (--this.probe <= 0) {
+      this.probe = 6;
+      const p = cam.position;
+      this.toSun = world.raycast(p.x, p.y, p.z, sunDir.x, sunDir.y, sunDir.z, 70) === Infinity ? 1 : 0;
+      this.toSky = world.raycast(p.x, p.y, p.z, 0, 1, 0, 9) === Infinity ? 1 : 0;
+    }
+    const s = Math.min(1, dt * 8);
+    this.sunK += (this.toSun * k - this.sunK) * s; this.skyK += (this.toSky - this.skyK) * s;
+    this.dir.intensity = this.sunI * this.sunK;
+    this.hemi.intensity = this.hemiI * (0.45 + 0.55 * this.skyK);
+    this.scene.environmentIntensity = 0.4 + 0.6 * this.skyK;
   }
   build(team, wid, optic) {
     const g = new THREE.Group();

@@ -1,11 +1,19 @@
 // Модели: оружие из выдавленных боковых профилей (ложа, рамки, рукояти), стволы-тела вращения, руки с пальцами,
 // солдаты из капсул и тел вращения (каски, туловище), снаряжение
 import * as THREE from './three.module.min.js';
-import { GeoBuilder, lowSeg } from './util.js';
+import { GeoBuilder, lowSeg, pbr } from './util.js';
 import { TEAMS } from './config.js';
 
 const WOOD = 0x6d4a2c, WOOD2 = 0x553a22, METAL = 0x2c2c2a, METAL2 = 0x3b3b37, BLUED = 0x23262a, SIGHT = 0x181816, DOT = 0xe8e0c8;
 const SKIN = 0xc99a76, SKIN2 = 0xb98a68, LEATHER = 0x3d2e20, BOOT = 0x241c16, BRASS = 0x9a7d43, CANVAS = 0x7d7458;
+
+// Материалы деталей: воронёная сталь блестит по-разному, ложа под лаком, кожа и лицо без узора ткани
+pbr(METAL, 0.85, 0.42, 1, 0x52524d); pbr(METAL2, 0.85, 0.5, 1, 0x64645e); pbr(BLUED, 0.9, 0.3, 1, 0x4a525e); pbr(SIGHT, 0.5, 0.6, 1, 0x3a3a38);
+pbr(0x0d0d0c, 0.2, 0.7, 3); pbr(0x1b1b19, 0.8, 0.45, 1, 0x4c4c48); pbr(0x1e1e1c, 0.8, 0.45, 1, 0x4c4c48); pbr(0x252522, 0.8, 0.45, 1, 0x55554f); pbr(0x111110, 0.6, 0.5, 1, 0x3c3c3a);
+pbr(WOOD, 0, 0.46, 2); pbr(WOOD2, 0, 0.5, 2); pbr(0x3a2716, 0, 0.5, 2);
+pbr(BRASS, 1, 0.3, 1, 0xd0a656); pbr(0x9a9a98, 1, 0.24, 1, 0xc2c2be); pbr(0xb9bab6, 1, 0.22, 1, 0xd2d3cf); pbr(0x8d8f8c, 1, 0.34, 1, 0x9a9c98);
+pbr(SKIN, 0, 0.56, 3); pbr(SKIN2, 0, 0.6, 3); pbr(LEATHER, 0, 0.5, 4); pbr(BOOT, 0, 0.42, 4); pbr(0x2b2620, 0, 0.45, 4); pbr(0x2a1c14, 0, 0.45, 4); pbr(0x15110d, 0, 0.6, 4); pbr(0x1a140f, 0, 0.5, 4);
+pbr(0x5a6052, 0.35, 0.5, 1); pbr(0x44483a, 0.3, 0.5, 1); pbr(0x14181a, 0.1, 0.12, 3); pbr(0x1c1c1a, 0.7, 0.42, 1, 0x34342f); pbr(0x3d5266, 0.1, 0.08, 3); pbr(0x22190f, 0, 0.2, 3); pbr(0x8a7a48, 0.9, 0.35, 1);
 
 // Геометрия прицела каждого ствола (в локальных координатах ствола, ствол смотрит в −Z):
 // H — высота линии прицеливания, rearZ — где стоит целик, grip/fore — точки хвата правой и левой рукой
