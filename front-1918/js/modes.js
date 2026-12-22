@@ -77,7 +77,7 @@ export class Assault {
     if (!this.airUsed && T.tickets < g.maxTickets * 0.34 && !this.done) {
       this.airUsed = true;
       g.vehicles.push(new Airship(g, this.att));
-      g.hud.announce(mine ? 'На подмогу летит наш цеппелин!' : 'Враг вызвал цеппелин!', mine);
+      g.hud.announce(mine ? 'На подмогу летит наш дирижабль!' : 'Враг вызвал дирижабль!', mine);
       g.audio.announce(mine);
     }
   }

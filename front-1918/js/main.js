@@ -1619,7 +1619,7 @@ class Game {
           const a = new Airship(this, t);
           this.vehicles.push(a);
           const good = t === this.player.team;
-          this.hud.announce(good ? 'На подмогу летит наш цеппелин!' : 'Враг вызвал цеппелин!', good);
+          this.hud.announce(good ? 'На подмогу летит наш дирижабль!' : 'Враг вызвал дирижабль!', good);
           this.audio.announce(good);
         }
       }

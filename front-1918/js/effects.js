@@ -244,7 +244,7 @@ export class Effects {
     this.q = quality;
     const winter = theme === 'winter', sandy = theme === 'desert';
     // Земля, пыль и комья — в цвет карты: снег, песок или грунт
-    this.G = winter ? { dirt: C.snowD, light: C.snow, dust: C.snow, puff: C.snow, clod: 0x4a4038 } : sandy ? { dirt: C.sandD, light: C.sandL, dust: C.sandL, puff: C.sandL, clod: 0x9a784c } : { dirt: C.dirt, light: C.dirtL, dust: C.dust, puff: C.dirtP, clod: 0x4b3a2a };
+    this.G = winter ? { dirt: C.snowD, light: C.snow, dust: C.snow, puff: C.snow, clod: 0x4a4038, soft: 1 } : sandy ? { dirt: C.sandD, light: C.sandL, dust: C.sandL, puff: C.sandL, clod: 0x9a784c } : { dirt: C.dirt, light: C.dirtL, dust: C.dust, puff: C.dirtP, clod: 0x4b3a2a };
     this.veil = 0; this.veilT = 0;
     this.k = quality >= 2 ? 1 : 0.6; // на слабых устройствах частиц меньше
     const T = THEMES[theme] || THEMES.autumn;
@@ -344,8 +344,9 @@ export class Effects {
     // Земляная пыль: столбом вверх и кольцом по земле
     for (let i = N(7); i--;) {
       const a = Math.random() * TAU, v = rand(0.4, 2.2) * s;
-      F.spawn(PUFF, x + Math.cos(a) * 0.5 * s, y + 0.5 * s, z + Math.sin(a) * 0.5 * s, Math.cos(a) * v, rand(3, 8.5) * q, Math.sin(a) * v,
-        rand(1.3, 2.3) * s, 1.7, rand(1.7, 3), G.puff, 0.8, 1.4, 1.5);
+      // Снежная пыль легче и прозрачнее земляной: плотный белый клуб на фоне дыма смотрелся бы мячом
+      F.spawn(G.soft ? WISP : PUFF, x + Math.cos(a) * 0.5 * s, y + 0.5 * s, z + Math.sin(a) * 0.5 * s, Math.cos(a) * v, rand(3, 8.5) * q * (G.soft ? 0.7 : 1), Math.sin(a) * v,
+        rand(1.3, 2.3) * s, 1.7, rand(1.7, 3), G.puff, G.soft ? 0.42 : 0.8, 1.4, 1.5);
     }
     for (let i = 0, n = N(13); i < n; i++) {
       const a = (i + Math.random() * 0.7) / n * TAU, v = rand(6.5, 10.5) * s;

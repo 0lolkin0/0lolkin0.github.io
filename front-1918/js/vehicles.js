@@ -1,4 +1,4 @@
-// Техника: лёгкий и тяжёлый танки, броневик, цеппелин поддержки для отстающей стороны и бипланы для атмосферы
+// Техника: лёгкий и тяжёлый танки, броневик, зенитка, дирижабль поддержки для отстающей стороны и бипланы для атмосферы
 import * as THREE from './three.module.min.js';
 import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, dirFromYawPitch, raySphere, smoothstep } from './util.js';
 import { TEAMS } from './config.js';
@@ -817,7 +817,7 @@ export class Airship {
       this.crashing = true;
       this.killer = attacker;
       if (attacker && attacker.team !== this.team) g.addScore(attacker, 800, 'Цеппелин сбит');
-      g.hud.announce(this.team === g.player.team ? 'Наш цеппелин сбит!' : 'Вражеский цеппелин сбит!', this.team !== g.player.team);
+      g.hud.announce(this.team === g.player.team ? 'Наш дирижабль сбит!' : 'Вражеский дирижабль сбит!', this.team !== g.player.team);
       g.audio.explosion(this.pos.x, this.pos.y, this.pos.z, 2);
       g.effects.airburst(this.pos.x, this.pos.y, this.pos.z);
     }

@@ -243,7 +243,7 @@ export const WNAME = {
   shotgun: 'ОР-97', auto: 'АВ-16', hmg: 'СП-08', carbine: 'КК-95', atr: 'ПТР-18', gas: 'газ', gun: 'орудие', car: 'броневик', blast: 'взрыв боеприпасов',
   flame: 'огнемёт', belt: 'ТП-18', gl: 'гранатомёт', sabre: 'сабля', horse: 'копыта',
   plane: 'самолёт', bomb: 'авиабомба', flak: 'зенитка', crash: 'крушение',
-  melee: 'штык', arty: 'артиллерия', crush: 'гусеницы', tmg: 'пулемёт танка', tank: 'танк', mg: 'пулемёт', airship: 'цеппелин', fall: 'падение', flare: 'ракета',
+  melee: 'штык', arty: 'артиллерия', crush: 'гусеницы', tmg: 'пулемёт танка', tank: 'танк', mg: 'пулемёт', airship: 'дирижабль', fall: 'падение', flare: 'ракета',
 };
 export const MATCH_LENGTH = [
   { name: 'Короткий', tickets: 130, tdm: 50, time: 10 * 60 },
