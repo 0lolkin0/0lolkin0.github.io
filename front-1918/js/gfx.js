@@ -22,13 +22,14 @@ export const QUALITY = [
 
 // Второй цвет материала по маске текстуры: раствор, ржавчина, мох. Четвёртое число: 1 — сам цвет, 0 — множитель к основному
 const TP_ALT = {
-  stone: [0.8, 0.76, 0.7, 0], brick: [0x978f80, 1], wood: [0x8b8478, 1], roof: [0x565c38, 1], cloth: [0.78, 0.74, 0.66, 0], concrete: [0x6f6250, 1],
+  boulder: [0x7d8060, 1],   stone: [0.8, 0.76, 0.7, 0], brick: [0x978f80, 1], wood: [0x8b8478, 1], roof: [0x565c38, 1], cloth: [0.78, 0.74, 0.66, 0], concrete: [0x6f6250, 1],
   metal: [0x6b3f24, 1], bark: [0x5d6838, 1], adobe: [0x9c7049, 1], sandstone: [1.16, 1.1, 0.98, 0], fabric: [1, 1, 1, 0], leaves: [1, 1, 1, 0],
 };
-const ALT_WINTER = { roof: [0xaab1b8, 1], bark: [0xb4bcc4, 1], concrete: [0x7c7a76, 1] };
+const ALT_WINTER = { boulder: [0x6e6a62, 1], roof: [0xaab1b8, 1], bark: [0xb4bcc4, 1], concrete: [0x7c7a76, 1] };
 // Сколько наносов (снег, песок, мох) ложится на верхние грани и сколько грязи собирают стены
-const TP_DUST = { stone: 1, brick: 1, concrete: 0.9, sandstone: 0.8, adobe: 0.5, bark: 0.8, roof: 0.55, wood: 0.4, metal: 0.45, cloth: 0.35 };
-const TP_GRIME = { stone: 0.85, brick: 0.85, concrete: 1, sandstone: 0.6, adobe: 0.55, wood: 0.6, roof: 0.6, metal: 0.6, cloth: 0.45, bark: 0.4 };
+const TP_DUST = { boulder: 1, stone: 1, brick: 1, concrete: 0.9, sandstone: 0.8, adobe: 0.5, bark: 0.8, roof: 0.55, wood: 0.4, metal: 0.45, cloth: 0.35 };
+const DUST_WINTER = { boulder: 1.35, roof: 0.75, stone: 1.1, brick: 1.1, sandstone: 1.1 };
+const TP_GRIME = { boulder: 0.7, stone: 0.85, brick: 0.85, concrete: 1, sandstone: 0.6, adobe: 0.55, wood: 0.6, roof: 0.6, metal: 0.6, cloth: 0.45, bark: 0.4 };
 // Размер текстур деталей (на обычной детализации)
 const TP_SIZE = { fabric: 128, leaves: 256, cloth: 256 };
 
@@ -43,10 +44,10 @@ export const FOLIAGE_WIND = `
   transformed.y += ffl * 0.008 * uWind;`;
 
 // Тени облаков плывут по земле: общий шум, сдвиг задаёт ветер
-const CLOUD_PARS = `
+export const CLOUD_PARS = `
 uniform sampler2D uNoise; uniform vec3 uCloud;
 float cloudShade(vec2 p) { return 1.0 - uCloud.z * smoothstep(0.44, 0.68, texture2D(uNoise, p * 0.0043 + uCloud.xy).b); }`;
-const CLOUD_APPLY = (p) => `#include <lights_fragment_end>
+export const CLOUD_APPLY = (p) => `#include <lights_fragment_end>
   #if CLOUDS == 1
   { float cs = cloudShade(${p}); reflectedLight.directDiffuse *= cs; reflectedLight.directSpecular *= cs; }
   #endif`;
@@ -182,7 +183,7 @@ export class Gfx {
     m.envMapIntensity = opts.env ?? 0.6;
     const U = {
       tpMap: { value: this.detail(kind) }, tpScale: { value: opts.scale ?? 0.5 }, tpStrength: { value: opts.strength ?? 1 }, tpBump: { value: opts.bump ?? 1 },
-      tpAlt: this.alt(kind), tpMix: { value: new THREE.Vector2(TP_DUST[kind] ?? 0, TP_GRIME[kind] ?? 0).multiplyScalar(opts.strength ?? 1) },
+      tpAlt: this.alt(kind), tpMix: { value: new THREE.Vector2((this.theme === 'winter' && DUST_WINTER[kind]) || (TP_DUST[kind] ?? 0), TP_GRIME[kind] ?? 0).multiplyScalar(opts.strength ?? 1) },
       uDust: this.dust, uCloud: this.cloud, uNoise: { value: this.noise }, uGrit: { value: this.grit },
     };
     m.defines = { TP_LOCAL: opts.local ? 1 : 0 };
@@ -262,8 +263,15 @@ export class Gfx {
               diffuseColor.rgb *= mix(1.0, g.r * 2.0, 0.34 * tpNear * tpStrength);
               tpG += mg * 0.3 * tpNear * tpStrength;
             }
-            tpUp = smoothstep(0.4, 0.8, tpN0.y) * smoothstep(0.36, 0.6, tpNz.r * 0.75 + tpNz.g * 0.35 - (tpv - 0.5) * 0.35) * tpMix.x * uDust.a;
-            diffuseColor.rgb = mix(diffuseColor.rgb, uDust.rgb * (0.82 + tpNz.g * 0.36), tpUp);
+            // tpMix.x больше единицы — наносы лежат сплошной шапкой, а не пятнами
+            tpUp = smoothstep(0.4, 0.8, tpN0.y) * smoothstep(0.36, 0.6, tpNz.r * 0.75 + tpNz.g * 0.35 - (tpv - 0.5) * 0.35 + max(0.0, tpMix.x - 1.0)) * min(tpMix.x, 1.0) * uDust.a;
+            // Ниже цвет ещё умножится на краску постройки, а у снега и песка он свой — делим заранее
+            #if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
+              vec3 tpDu = uDust.rgb / max(vColor.rgb, vec3(0.035));
+            #else
+              vec3 tpDu = uDust.rgb;
+            #endif
+            diffuseColor.rgb = mix(diffuseColor.rgb, tpDu * (0.82 + tpNz.g * 0.36), tpUp);
             tpG *= 1.0 - tpUp * 0.75;
           #endif`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -335,7 +343,7 @@ export class Gfx {
         .replace('#include <map_fragment>', `
           vec3 gp = vGround * 0.21, gX = dFdx(gp), gY = dFdy(gp);
           vec4 sw = vSplat / max(1e-3, dot(vSplat, vec4(1.0)));
-          float gDist = length(vViewPosition);
+          float gDist = length(vViewPosition), gPeb = 0.0;
           vec4 c0 = vec4(0.0), c1 = vec4(0.0), c2 = vec4(0.0), c3 = vec4(0.0);
           if (sw.x > 0.004) c0 = textureGrad(tL0, gp.xz, gX.xz, gY.xz);
           if (sw.y > 0.004) c1 = textureGrad(tL1, gp.xz, gX.xz, gY.xz);
@@ -400,6 +408,7 @@ export class Gfx {
               vec4 g = textureGrad(uGrit, gM, gX.xz * 5.38, gY.xz * 5.38);
               tcol *= mix(1.0, g.r * 2.0, 0.55 * gNear);
               gG += vec3(g.g * 2.0 - 1.0, 0.0, g.b * 2.0 - 1.0) * 0.75 * gNear * (1.0 - gSteep);
+              gPeb = gNear * smoothstep(0.5, 0.75, g.a); // камешки матовые: на мокрой земле они не горят белыми точками
             }
             tcol *= mix(0.72, 1.06, smoothstep(0.05, 0.55, gH));
           #endif
@@ -417,7 +426,7 @@ export class Gfx {
           #if TERRAIN_N == 1
           { vec3 gS = mat3(viewMatrix) * gG; normal = normalize(normal - (gS - normal * dot(normal, gS))); }
           #endif`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(dot(bw, uRough) * mix(1.08, 0.86, tLum), 0.16, gWet), 0.05, 1.0);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(dot(bw, uRough) * mix(1.08, 0.86, tLum), 0.16, gWet) + gPeb * 0.3, 0.05, 1.0);')
         .replace('#include <lights_fragment_end>', CLOUD_APPLY('vGround.xz'));
     };
     m.customProgramCacheKey = () => 'ground';

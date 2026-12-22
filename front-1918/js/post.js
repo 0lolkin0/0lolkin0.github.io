@@ -383,6 +383,8 @@ export class Post {
       const u = this.atmo.uniforms;
       u.uSunDir.value.copy(env.sunDir); u.uSunCol.value.copy(env.sunCol); u.uFogCol.value.copy(env.fogCol); u.uDensity.value = env.fogDensity;
     }
+    // Дальше — слой эффектов (частицы, трассеры, осадки): он не должен затеняться и туманиться по глубине фона
+    if (this.needG) { this.fxMark = this.passes.length; this.fx = new THREE.Scene(); this.fx.fog = scene.fog; }
     if (o.godrays) {
       this.rays = add(new RaysPass());
       this.rays.uniforms.tDepth.value = this.gDepth;
@@ -434,6 +436,7 @@ export class Post {
     for (const p of this.passes) grab(p, p === last ? final : inner, 2);
     grab({ over: this.over }, inner, 0);
     r.setRenderTarget(this.a); jobs.push(r.compileAsync(inner, this.camera));
+    if (this.fx) jobs.push(r.compileAsync(this.fx, this.camera));
     r.setRenderTarget(null); jobs.push(r.compileAsync(final, this.camera));
     return jobs;
   }
@@ -539,6 +542,7 @@ export class Post {
     r.render(this.scene, cam);
     let read = this.ms, write = this.a, last = P.length - 1;
     for (let i = 0; i < P.length; i++) {
+      if (i === this.fxMark) { r.setRenderTarget(read); r.render(this.fx, cam); }
       if (i === this.vmMark && ctx.showVm) this.renderVm(read);
       const p = P[i];
       if (!p.enabled) continue;

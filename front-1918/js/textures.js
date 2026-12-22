@@ -199,15 +199,23 @@ const TERRAIN_RECIPES = {
       rel[i] = (f < 0.75 ? f / 0.75 : (1 - f) / 0.25) * smoothstep(0.35, 0.7, w[(i + 4111) % rel.length]) * 0.55 + g[i] * 0.45;
     }
     speckle(c, size, r, 1500, ['#ffffff', '#dfe8f0'], 0.5, 1.4, 0.7);
-    pebbles(size, r, 260, 2 * size / 512, 9 * size / 512, rel, 0.35);
+    // Комки наста: пологие и редкие, а кое-где — сдутая ветром корка поблёскивает голубым
+    pebbles(size, r, 60, 4 * size / 512, 15 * size / 512, rel, 0.12);
     return { cv, H: 0.15, lum: 0.1, relief: rel };
   },
   slush(size, seed) {
-    const [cv, c, n1] = colorField(size, seed, [hex(0x8d8984), hex(0xd6dce1), hex(0x6f6256)], { patch: 0.8 });
-    const r = rng(seed + 17);
-    speckle(c, size, r, 512, ['#5a4e42', '#7a6e62', '#e8edf2'], 2, 7, 0.5);
-    stones(c, size, r, 240, ['#6f6458', '#8d857a', '#d8dfe5'], 6, 'rgba(50,44,38,0.4)');
-    return { cv, H: 0.08, lum: 0.5, relief: n1 };
+    const [cv, c] = colorField(size, seed, [hex(0x9c9893), hex(0xd3d9de), hex(0xa8a29a)], { patch: 0.6 });
+    const r = rng(seed + 17), a = fbm(size, 7, 6, seed + 4, 0.62), b = fbm(size, 30, 3, seed + 6, 0.6), img = c.getImageData(0, 0, size, size), d = img.data, rel = new Float32Array(size * size);
+    // Проталины с рваным краем: в них видна мокрая земля
+    for (let i = 0; i < rel.length; i++) {
+      const t = a[i] + (b[i] - 0.5) * 0.35, k = smoothstep(0.43, 0.36, t) * 0.85, e = smoothstep(0.5, 0.43, t) * (1 - k), q = i * 4, g = 0.8 + b[i] * 0.4;
+      d[q] = lerp(d[q] * (1 - e * 0.18), 92 * g, k); d[q + 1] = lerp(d[q + 1] * (1 - e * 0.2), 78 * g, k); d[q + 2] = lerp(d[q + 2] * (1 - e * 0.22), 64 * g, k);
+      rel[i] = smoothstep(0.34, 0.56, t) * 0.7 + b[i] * 0.3;
+    }
+    c.putImageData(img, 0, 0);
+    speckle(c, size, r, 700, ['#5a4e42', '#6f6458', '#eef2f5'], 0.6, 1.7, 0.6);
+    stones(c, size, r, 50, ['#6f6458', '#7d756a'], 3.5, 'rgba(50,44,38,0.4)');
+    return { cv, H: 0.09, lum: 0.15, relief: rel };
   },
   // Песок с ветровой рябью: гребни изгибаются и сливаются, между ними темнее; редкие мелкие камешки
   sand(size, seed) {
@@ -440,6 +448,17 @@ const DETAIL_RECIPES = {
     }
     return { v, h, a, H: 0.018 };
   },
+  // Валун: сколы и трещины, зернистая поверхность; второй цвет — пятна лишайника
+  boulder(size, seed) {
+    const n = fbm(size, 4, 6, seed), w = fbm(size, 3, 4, seed + 3), f = fbm(size, 34, 3, seed + 5), m = fbm(size, 7, 5, seed + 9, 0.6), v = new Float32Array(size * size), h = new Float32Array(size * size), a = new Float32Array(size * size);
+    for (let i = 0; i < v.length; i++) {
+      const j = (i + 7919) % v.length, step = Math.floor(n[i] * 9) / 9, chip = smoothstep(0, 0.35, (n[i] * 9) % 1), cr = smoothstep(0.016, 0.003, Math.abs(w[i] - 0.5)) * smoothstep(0.45, 0.6, n[j]);
+      v[i] = 0.5 + (w[j] - 0.5) * 0.34 + (f[i] - 0.5) * 0.24 + (chip - 0.6) * 0.07 - cr * 0.24;
+      h[i] = step * 0.75 + chip * 0.09 + n[i] * 0.3 + (f[i] - 0.5) * 0.16 - cr * 0.3;
+      a[i] = clamp((m[i] - 0.56) * 5, 0, 0.75);
+    }
+    return { v, h, a, H: 0.03 };
+  },
   leaves(size, seed) {
     const n = fbm(size, 16, 4, seed), m = fbm(size, 4, 3, seed + 9), v = new Float32Array(size * size), a = new Float32Array(size * size);
     for (let i = 0; i < v.length; i++) v[i] = 0.32 + smoothstep(0.35, 0.65, n[i]) * 0.42 + (m[i] - 0.5) * 0.25;
@@ -626,8 +645,8 @@ export function bannerTex(label) {
   const c = cv.getContext('2d', { willReadFrequently: true }), r = rng(40 + (label ? label.charCodeAt(0) : 0));
   c.fillStyle = '#000'; c.fillRect(0, 0, W, H);
   c.fillStyle = '#fff'; c.fillRect(0, 12, W, 9); c.fillRect(0, H - 21, W, 9);
-  c.lineWidth = 7; c.strokeStyle = '#fff'; c.beginPath(); c.arc(W / 2, H / 2, 42, 0, 6.3); c.stroke();
-  if (label) { c.font = '700 58px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, W / 2, H / 2 + 3); }
+  c.lineWidth = 7; c.strokeStyle = '#fff'; c.beginPath(); c.moveTo(W / 2, H / 2 - 52); c.lineTo(W / 2 + 60, H / 2); c.lineTo(W / 2, H / 2 + 52); c.lineTo(W / 2 - 60, H / 2); c.closePath(); c.stroke();
+  if (label) { c.font = '700 54px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, W / 2, H / 2 + 3); }
   else for (const s of [-1, 1]) { c.save(); c.translate(W / 2, H / 2); c.rotate(s * 0.72); c.fillRect(-3.5, -30, 7, 56); c.fillRect(-11, 12, 22, 5); c.restore(); }
   const im = c.getImageData(0, 0, W, H), d = im.data, n = fbm(256, 5, 5, 71), g = fbm(256, 40, 2, 72);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {

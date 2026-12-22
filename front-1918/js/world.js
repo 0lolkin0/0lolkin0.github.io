@@ -31,7 +31,7 @@ class MultiBuilder {
 const LEAF_TINT = { palm: [1.0, 1.06, 0.8], birch: [1.3, 1.18, 0.55], willow: [0.92, 1.08, 0.72], bush: [0.9, 1.0, 0.8], spruce: [0.72, 0.9, 0.8], sapling: [1.08, 1.12, 0.78] };
 // Высота и радиус кроны по породам — для отсечения невидимых
 const TREE_SIZE = { palm: [9.2, 3.6], cactus: [2.4, 1.4], dead: [6.6, 2.6], poplar: [9.6, 2], oak: [8.2, 4], pine: [11.2, 2.8], spruce: [10.4, 2.6], birch: [8.6, 2.6], willow: [7.6, 4.4], bush: [2.2, 1.8], sapling: [3.8, 1.3], deadpine: [7.6, 1.3] };
-const HAY = 0x9d9070, IRON_K = 0x4a4640, TENT = {};
+const HAY = 0x9d9070, IRON_K = 0x4a4640, BOULDER = 0x84827d, TENT = {};
 let CARD = null; // карточка листвы
 // Еловая лапа длиной 1: выгнута и свисает к концу, края опущены. Вдоль развёртки сверху вниз — от ствола к кончику
 const BOUGH = [];
@@ -52,7 +52,7 @@ function boughGeo(low) {
 const MAT_OPTS = {
   stone: { scale: 0.33, roughness: 0.92 }, brick: { scale: 0.5, roughness: 0.9 }, wood: { scale: 0.55, roughness: 0.85 },
   hay: { scale: 0.7, roughness: 1 }, roof: { scale: 0.5, roughness: 0.78 }, cloth: { scale: 1.3, roughness: 0.97 }, concrete: { scale: 0.4, roughness: 0.95 },
-  metal: { scale: 0.9, roughness: 0.55, metalness: 0.35 }, adobe: { scale: 0.3, roughness: 0.96 }, sandstone: { scale: 0.42, roughness: 0.93 }, bark: { scale: 0.9, roughness: 0.95 },
+  boulder: { scale: 0.36, roughness: 0.95, bump: 1.2 }, metal: { scale: 0.9, roughness: 0.55, metalness: 0.35 }, adobe: { scale: 0.3, roughness: 0.96 }, sandstone: { scale: 0.42, roughness: 0.93, bump: 0.5 }, bark: { scale: 0.9, roughness: 0.95 },
   leaves: { scale: 0.7, roughness: 0.9, env: 0.35, instColor: true }, plain: { tex: 'concrete', strength: 0.35, key: 'plain' },
 };
 
@@ -1650,9 +1650,9 @@ export class World {
       if (this.nearFootprint(x, z, 3) || this.roadDist(x, z) < 3 || this.nearRail(x, z, 5)) continue;
       if (this.def.flags.some((f) => Math.hypot(x - f.x, z - f.z) < 6)) continue;
       const s = r.range(0.8, 2.2), y = this.height(x, z);
-      this.sb.rock(s, x, y + s * 0.3, z, this.desert ? CLAY.rock : 0x8c8a86, 1.2, 0.8, 1, r() * 3);
+      this.sb.rock(s, x, y + s * 0.3, z, this.desert ? CLAY.rock : BOULDER, 1.2, 0.8, 1, r() * 3);
       if (this.desert) for (let k = 0; k < 3; k++) { const a = r() * TAU, q = s * r.range(0.9, 1.6), b = s * r.range(0.2, 0.5), bx = x + Math.cos(a) * q, bz = z + Math.sin(a) * q; this.sb.rock(b, bx, this.height(bx, bz) + b * 0.3, bz, CLAY.rock, 1.2, 0.7, 1, r() * 3); }
-      if (this.def.theme === 'winter') this.sb.rock(s * 0.85, x, y + s * 0.62, z, 0xe8eef2, 1.1, 0.35, 0.95, r() * 3);
+      if (this.def.theme === 'winter') r(); // снег сверху ложится материалом
       this.addCyl(x, z, y - 1, y + s * 0.9, s * 0.95, 'stone');
       placed++;
     }
@@ -1709,9 +1709,11 @@ export class World {
     set('roof', C.roof);
     set('brick', C.brick);
     set('stone', C.stone);
+    set('boulder', BOULDER);
     if (this.desert) {
       set('adobe', CLAY.adobe, CLAY.adobe2, CLAY.white, CLAY.dark);
-      set('sandstone', CLAY.sandstone, CLAY.sandstone2, CLAY.rock);
+      set('sandstone', CLAY.sandstone, CLAY.sandstone2);
+      set('boulder', CLAY.rock);
       set('metal', CLAY.iron, CLAY.iron2, CLAY.red, CLAY.brass, CLAY.rust, CLAY.rail);
       set('wood', CLAY.sleeper, 0x5b4632, CLAY.paint, CLAY.paint2);
       set('cloth', CLAY.tent, 0x40352d, 0x4a3a2e, ...CLAY.cloth);
@@ -1842,7 +1844,7 @@ export class World {
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeVertexNormals();
     g.computeBoundingSphere();
-    const tmat = textured ? this.gfx.terrain(winter ? ['snow', 'slush', 'dirt', 'rock'] : desert ? ['sand', 'clay', 'gravel', 'ochre'] : ['grass', 'mud', 'dirt', 'rock'], { rough: winter ? [0.8, 0.75, 0.9, 0.85] : desert ? [0.94, 0.92, 0.95, 0.9] : [0.95, 0.62, 0.9, 0.85], micro: winter ? [0.28, 0.6, 1, 0.8] : desert ? [0.5, 0.5, 0.9, 0.7] : [0.35, 0.9, 1, 0.8] }) : this.mat();
+    const tmat = textured ? this.gfx.terrain(winter ? ['snow', 'slush', 'dirt', 'rock'] : desert ? ['sand', 'clay', 'gravel', 'ochre'] : ['grass', 'mud', 'dirt', 'rock'], { rough: winter ? [0.8, 0.75, 0.9, 0.85] : desert ? [0.94, 0.92, 0.95, 0.9] : [0.95, 0.62, 0.9, 0.85], micro: winter ? [0.1, 0.75, 1, 0.8] : desert ? [0.5, 0.5, 0.9, 0.7] : [0.35, 0.9, 1, 0.8] }) : this.mat();
     // Рельеф режем на квадраты по 75 м: рисуются только те, что в кадре. Рисуем его после построек —
     // закрытые ими пиксели земли (самый дорогой материал) видеокарта пропустит
     this.terrainMesh = { geometry: g };

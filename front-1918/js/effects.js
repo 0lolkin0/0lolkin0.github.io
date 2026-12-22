@@ -1,131 +1,8 @@
 // Эффекты: частицы (дым, грязь, огонь, искры), трассеры, вспышки света, дождь и снег
 import * as THREE from './three.module.min.js';
 import { rand, clamp, TAU } from './util.js';
-
-const VS = `
-attribute float size;
-attribute vec4 pcolor;
-varying vec4 vColor;
-varying float vRot;
-uniform float scale;
-#include <fog_pars_vertex>
-void main() {
-  vColor = pcolor;
-  vRot = fract(sin(float(gl_VertexID) * 12.9898) * 43758.5453) * 6.2832;
-  vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = clamp(size * scale / max(0.1, -mvPosition.z), 0.0, 600.0);
-  gl_Position = projectionMatrix * mvPosition;
-  #include <fog_vertex>
-}`;
-const FS = `
-varying vec4 vColor;
-varying float vRot;
-uniform sampler2D map;
-#include <fog_pars_fragment>
-void main() {
-  vec2 c = gl_PointCoord - 0.5;
-  float cs = cos(vRot), sn = sin(vRot);
-  vec2 rc = vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs) + 0.5;
-  vec4 t = texture2D(map, rc);
-  float a = vColor.a * t.a;
-  if (a < 0.004) discard;
-  gl_FragColor = vec4(vColor.rgb * mix(0.75, 1.15, t.r), a);
-  #include <tonemapping_fragment>
-  #include <fog_fragment>
-  #include <colorspace_fragment>
-}`;
-// Мягкое облачко для дыма, пыли и огня
-let PUFF = null;
-function puffTexture() {
-  if (PUFF) return PUFF;
-  const S = 128, cv = document.createElement('canvas');
-  cv.width = cv.height = S;
-  const c = cv.getContext('2d');
-  const img = c.createImageData(S, S);
-  const rnd = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
-  const vn = (x, y) => {
-    const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, su = u * u * (3 - 2 * u), sv = v * v * (3 - 2 * v);
-    const a = rnd(i, j), b = rnd(i + 1, j), cc = rnd(i, j + 1), d = rnd(i + 1, j + 1);
-    return a + (b - a) * su + (cc - a) * sv + (a - b - cc + d) * su * sv;
-  };
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const dx = (x - S / 2) / (S / 2), dy = (y - S / 2) / (S / 2), d = Math.sqrt(dx * dx + dy * dy);
-    const n = vn(x / 14, y / 14) * 0.5 + vn(x / 7, y / 7) * 0.3 + vn(x / 3.5, y / 3.5) * 0.2;
-    const fall = Math.max(0, 1 - d);
-    const a = Math.max(0, Math.min(1, fall * fall * (0.55 + n * 0.9) * 1.4 - 0.05));
-    const o = (y * S + x) * 4;
-    img.data[o] = img.data[o + 1] = img.data[o + 2] = 120 + n * 135; img.data[o + 3] = a * 255;
-  }
-  c.putImageData(img, 0, 0);
-  PUFF = new THREE.CanvasTexture(cv);
-  return PUFF;
-}
-
-class Particles {
-  constructor(cap, additive) {
-    this.cap = cap;
-    this.pos = new Float32Array(cap * 3);
-    this.col = new Float32Array(cap * 4);
-    this.size = new Float32Array(cap);
-    this.vel = new Float32Array(cap * 3);
-    this.life = new Float32Array(cap);
-    this.max = new Float32Array(cap);
-    this.grow = new Float32Array(cap);
-    this.grav = new Float32Array(cap);
-    this.drag = new Float32Array(cap);
-    this.a0 = new Float32Array(cap);
-    this.s0 = new Float32Array(cap);
-    this.ptr = 0;
-    const g = new THREE.BufferGeometry();
-    this.aPos = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage);
-    this.aCol = new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage);
-    this.aSize = new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage);
-    g.setAttribute('position', this.aPos);
-    g.setAttribute('pcolor', this.aCol);
-    g.setAttribute('size', this.aSize);
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    this.mat = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { scale: { value: 500 }, map: { value: null } }]),
-      vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending, fog: !additive,
-    });
-    this.mat.uniforms.map.value = puffTexture();
-    this.points = new THREE.Points(g, this.mat);
-    this.points.frustumCulled = false;
-    this.points.renderOrder = additive ? 3 : 2;
-    this.active = 0;
-  }
-  spawn(x, y, z, vx, vy, vz, size, grow, life, color, alpha, grav = 0, drag = 0) {
-    const i = this.ptr;
-    this.ptr = (this.ptr + 1) % this.cap;
-    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
-    this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
-    this.col[i * 4] = color.r; this.col[i * 4 + 1] = color.g; this.col[i * 4 + 2] = color.b; this.col[i * 4 + 3] = 0;
-    this.size[i] = size; this.s0[i] = size; this.grow[i] = grow;
-    this.life[i] = life; this.max[i] = life; this.a0[i] = alpha;
-    this.grav[i] = grav; this.drag[i] = drag;
-  }
-  update(dt) {
-    let any = 0;
-    for (let i = 0; i < this.cap; i++) {
-      if (this.life[i] <= 0) continue;
-      this.life[i] -= dt;
-      if (this.life[i] <= 0) { this.size[i] = 0; this.col[i * 4 + 3] = 0; continue; }
-      any++;
-      const t = 1 - this.life[i] / this.max[i];
-      const dr = Math.max(0, 1 - this.drag[i] * dt);
-      this.vel[i * 3] *= dr; this.vel[i * 3 + 2] *= dr;
-      this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * dr - this.grav[i] * dt;
-      this.pos[i * 3] += this.vel[i * 3] * dt;
-      this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt;
-      this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
-      this.size[i] = this.s0[i] * (1 + this.grow[i] * t);
-      this.col[i * 4 + 3] = this.a0[i] * Math.min(1, t * 8) * (1 - t);
-    }
-    this.active = any;
-    this.aPos.needsUpdate = true; this.aCol.needsUpdate = true; this.aSize.needsUpdate = true;
-  }
-}
+import { Particles, PUFF, WISP, FLAME, SPRAY, STREAK, DOT, SCENE_DEPTH, occlude } from './particles.js';
+import { THEMES } from './maps.js';
 
 const TRACER_CAP = 96;
 class Tracers {
@@ -145,9 +22,9 @@ class Tracers {
     g.setAttribute('color', this.aCol);
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+    this.mesh = new THREE.Mesh(g, occlude(new THREE.MeshBasicMaterial({
       vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
-    }));
+    })));
     this.mesh.material.color.setScalar(2.2);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 4;
@@ -237,10 +114,11 @@ class Weather {
     } else {
       this.attr = new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage);
       g.setAttribute('position', this.attr);
-      this.obj = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb5bcc4, transparent: true, opacity: 0.32, depthWrite: false }));
+      this.obj = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb5bcc4, transparent: true, opacity: 0.22, depthWrite: false }));
     }
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    this.obj.frustumCulled = false;
+    this.obj.frustumCulled = false; this.obj.renderOrder = 3;
+    occlude(this.obj.material);
     this.t = 0;
     this.baseOp = this.obj.material.opacity;
     this.wind = 1;
@@ -284,10 +162,10 @@ class Weather {
 
 const COL = (h) => new THREE.Color(h);
 const C = {
-  fire1: COL(0xffc46a), fire2: COL(0xff7a2a), smoke: COL(0x4a4540), smokeL: COL(0x8a857c), dirt: COL(0x4a3a2a), dirtL: COL(0x7a6650),
-  snow: COL(0xe8edf2), stone: COL(0x9a958c), wood: COL(0x8a6a48), spark: COL(0xffd890), blood: COL(0x7a1010), flash: COL(0xffe0a0),
-  sand: COL(0xb09a6a), sandD: COL(0xa8814f), sandL: COL(0xd3b07c), sandV: COL(0xe2c79a), flare: COL(0xff5040), flareCore: COL(0xffffff), dust: COL(0xa49a88),
-  gas: COL(0xa9ad4e), gas2: COL(0x8e9a44), smokeW: COL(0xc9cac6), smokeW2: COL(0xaeb0ac),
+  soot: COL(0x35302b), smoke: COL(0x5a544d), smokeL: COL(0x9a958c), dirt: COL(0x4a3a2a), dirtL: COL(0x7a6650),
+  snow: COL(0xdfe6ee), snowD: COL(0x8f8a85), dirtP: COL(0x6e5d4a), stone: COL(0x9a958c), wood: COL(0x8a6a48), spark: COL(0xffd890), blood: COL(0x7a1010), flash: COL(0xffe0a0),
+  sand: COL(0xb09a6a), sandD: COL(0xa8814f), sandL: COL(0xd3b07c), sandV: COL(0xe2c79a), heal: COL(0x70ff90), flare: COL(0xff5040), flareCore: COL(0xffffff), dust: COL(0xa49a88),
+  gas: COL(0xa6a75a), gas2: COL(0x8f9650), smokeW: COL(0xc9cac6), smokeW2: COL(0xaeb0ac),
 };
 
 // Обломки с физикой: комья земли, камни и щепки от взрывов, гильзы. Летят, вращаются, отскакивают от земли
@@ -366,11 +244,12 @@ export class Effects {
     this.q = quality;
     const winter = theme === 'winter', sandy = theme === 'desert';
     // Земля, пыль и комья — в цвет карты: снег, песок или грунт
-    this.G = winter ? { dirt: C.snow, light: C.snow, dust: C.snow, clod: 0x4a4038 } : sandy ? { dirt: C.sandD, light: C.sandL, dust: C.sandL, clod: 0x9a784c } : { dirt: C.dirt, light: C.dirtL, dust: C.dust, clod: 0x4b3a2a };
+    this.G = winter ? { dirt: C.snowD, light: C.snow, dust: C.snow, puff: C.snow, clod: 0x4a4038 } : sandy ? { dirt: C.sandD, light: C.sandL, dust: C.sandL, puff: C.sandL, clod: 0x9a784c } : { dirt: C.dirt, light: C.dirtL, dust: C.dust, puff: C.dirtP, clod: 0x4b3a2a };
     this.veil = 0; this.veilT = 0;
-    this.normal = new Particles(quality >= 2 ? 3000 : 1800, false);
-    this.add = new Particles(quality >= 2 ? 1400 : 900, true);
-    scene.add(this.normal.points, this.add.points);
+    this.k = quality >= 2 ? 1 : 0.6; // на слабых устройствах частиц меньше
+    const T = THEMES[theme] || THEMES.autumn;
+    this.fx = new Particles(quality >= 2 ? 3200 : 1700, T, quality >= 2);
+    scene.add(this.fx.mesh);
     this.tracers = new Tracers();
     scene.add(this.tracers.mesh);
     this.lights = [];
@@ -386,10 +265,13 @@ export class Effects {
     this.emitters = [];
     this.flares = [];
   }
-  setScale(h, fov) {
-    const s = h / (2 * Math.tan((fov * Math.PI) / 360));
-    this.normal.mat.uniforms.scale.value = s;
-    this.add.mat.uniforms.scale.value = s;
+  // Куда рисовать частицы, трассеры и осадки: с пост-обработкой — отдельным слоем поверх тумана, иначе прямо в сцену
+  attach(post, cam) {
+    const host = (post && post.fx) || this.scene, on = host !== this.scene;
+    SCENE_DEPTH.value = on ? post.gDepth : null;
+    this.fx.soft(on, cam);
+    if (on && post.atmo) { const a = post.atmo.uniforms, u = this.fx.mat.uniforms; u.uAirCol.value = a.uFogCol.value; u.uAirSun.value = a.uSunCol.value; this.air = a; } else { this.air = null; this.fx.mat.uniforms.uAir.value.x = 0; }
+    for (const o of [this.fx.mesh, this.tracers.mesh, this.weather && this.weather.obj]) if (o && o.parent !== host) { host.add(o); o.material.needsUpdate = true; }
   }
   // Пул точечных источников для вспышек: их число постоянно (иначе шейдеры пересобираются), лишние гаснут
   setLights(n) {
@@ -417,102 +299,135 @@ export class Effects {
     L.l.distance = dist;
     L.peak = peak; L.t = dur; L.dur = dur;
   }
+  // Взрыв по стадиям: вспышка → огненный шар, остывающий в сажу → фонтан земли и комья со шлейфами → кольцо пыли →
+  // дым, который ещё несколько секунд сносит ветром. Высоко над землёй — без земли и пыли
   explosion(x, y, z, s = 1) {
-    this.flash(x, y + 1.5, z, 60 * s, 30 * s, 0.35);
-    const A = this.add, Nn = this.normal;
-    for (let i = 0; i < 14; i++) {
-      const a = Math.random() * TAU, u = rand(0.2, 1);
-      A.spawn(x, y + 0.6 * s, z, Math.cos(a) * rand(2, 6) * s, rand(1, 6) * s * u, Math.sin(a) * rand(2, 6) * s,
-        rand(1.6, 3.2) * s, 1.8, rand(0.25, 0.45), i % 2 ? C.fire1 : C.fire2, 0.95, -2, 3);
+    const F = this.fx, G = this.G, k = this.k, q = Math.sqrt(s), N = (n) => Math.max(2, Math.round(n * k * Math.min(1.5, 0.6 + s * 0.4)));
+    const low = !this.world || y - this.world.height(x, z) < 1.6;
+    this.flash(x, y + 1.5, z, 70 * s, 30 * s, 0.32);
+    F.spawn(DOT, x, y + 0.8 * s, z, 0, 0, 0, 7.5 * s, 0.4, 0.09, C.flash, 1, 0, 0, -1);
+    // Огненный шар
+    for (let i = N(11); i--;) {
+      const a = Math.random() * TAU, u = Math.random(), v = rand(3, 9) * s * (1 - u * 0.4);
+      F.spawn(i % 3 ? PUFF : FLAME, x + Math.cos(a) * 0.3 * s, y + rand(0.3, 1.1) * s, z + Math.sin(a) * 0.3 * s, Math.cos(a) * v, rand(1.5, 7) * s * (0.4 + u), Math.sin(a) * v,
+        rand(1.3, 2.3) * s, 1.1, rand(0.45, 0.95), C.soot, 0.95, -1.5, 4.2, rand(1.1, 1.5), rand(1.5, 2.1));
     }
-    const dirt = this.G.dirt;
-    // Тяжёлые комья земли и камни разлетаются и катятся
-    const nChunks = Math.round((this.q >= 2 ? 16 : 8) * Math.min(2, s));
-    for (let i = 0; i < nChunks; i++) {
-      const a = Math.random() * TAU, sp = rand(2.5, 8) * s, sz = rand(0.07, 0.2) * Math.sqrt(s);
-      const stone = Math.random() < 0.25;
+    // Искры
+    for (let i = N(12); i--;) {
+      const a = Math.random() * TAU, v = rand(5, 17) * q;
+      F.spawn(DOT, x, y + 0.5, z, Math.cos(a) * v, rand(3, 15) * q, Math.sin(a) * v, rand(0.35, 0.7), 0, rand(0.35, 0.9), C.spark, 1, 10, 0.8, -1, 1, 0.09);
+    }
+    // Тёмный столб дыма
+    for (let i = N(8); i--;) {
+      const a = Math.random() * TAU, v = rand(0.3, 2) * s, h = Math.random();
+      F.spawn(PUFF, x + Math.cos(a) * 0.6 * s, y + (0.6 + h * 2.4) * s, z + Math.sin(a) * 0.6 * s, Math.cos(a) * v, (0.7 + h * 4) * rand(0.8, 1.2) * q, Math.sin(a) * v,
+        rand(1.9, 3.1) * s, 1.5, rand(3.2, 6.2), i % 2 ? C.soot : C.smoke, 0.62, -0.12, 1.1, i % 3 ? 0 : 0.7, 7);
+    }
+    if (!low) return;
+    // Комья земли и камни с настоящей физикой: разлетаются, катятся и остаются лежать
+    for (let i = Math.round((this.q >= 2 ? 16 : 8) * Math.min(2, s)); i--;) {
+      const a = Math.random() * TAU, sp = rand(2.5, 8) * s, sz = rand(0.07, 0.2) * q, stone = Math.random() < 0.25;
       this.debris.spawn(x + Math.cos(a) * 0.4, y + 0.4, z + Math.sin(a) * 0.4, Math.cos(a) * sp, rand(5, 12) * s, Math.sin(a) * sp,
-        sz, sz * rand(0.6, 1), sz * rand(0.7, 1.1), stone ? 0x6d6a62 : this.G.clod, rand(7, 11));
+        sz, sz * rand(0.6, 1), sz * rand(0.7, 1.1), stone ? 0x6d6a62 : G.clod, rand(7, 11));
     }
-    for (let i = 0; i < 28; i++) {
-      const a = Math.random() * TAU, sp = rand(2, 8) * s;
-      Nn.spawn(x, y + 0.3, z, Math.cos(a) * sp, rand(5, 15) * s, Math.sin(a) * sp, rand(0.2, 0.55) * s, 0.2, rand(1.0, 1.9), i % 3 ? dirt : this.G.light, 1, 17, 0.3);
+    // Фонтан: в середине выше, по краям ниже — получается характерный «куст»
+    for (let i = N(11); i--;) {
+      const a = Math.random() * TAU, u = Math.random(), v = (0.6 + u * 4.2) * q;
+      F.spawn(SPRAY, x + Math.cos(a) * u * 0.8 * s, y + rand(0.3, 1) * s, z + Math.sin(a) * u * 0.8 * s, Math.cos(a) * v, (13.5 - u * 7) * q * rand(0.8, 1.1), Math.sin(a) * v,
+        rand(1.5, 2.4) * s, 1.3, rand(1.1, 1.7), i % 3 ? G.dirt : G.light, 1, 12, 0.45);
     }
-    for (let i = 0; i < 12; i++) {
-      const a = Math.random() * TAU, sp = rand(0.5, 2.5) * s;
-      Nn.spawn(x + Math.cos(a) * 0.8, y + rand(0.5, 2.5) * s, z + Math.sin(a) * 0.8, Math.cos(a) * sp, rand(1, 3), Math.sin(a) * sp,
-        rand(2.5, 4.5) * s, 2.2, rand(3, 5.5), i % 2 ? C.smoke : C.smokeL, 0.55, -0.2, 0.6);
+    for (let i = N(12); i--;) {
+      const a = Math.random() * TAU, u = Math.random(), v = (2 + u * 7) * q;
+      F.spawn(STREAK, x + Math.cos(a) * 0.4, y + 0.5, z + Math.sin(a) * 0.4, Math.cos(a) * v, (15 - u * 7) * q * rand(0.8, 1.15), Math.sin(a) * v,
+        rand(1.1, 2.1) * q, 0.7, rand(0.8, 1.4), i % 2 ? G.dirt : G.light, 0.95, 14, 0.4, 0, 1, rand(0.2, 0.34));
     }
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * TAU;
-      Nn.spawn(x, y + 0.3, z, Math.cos(a) * 7 * s, 0.4, Math.sin(a) * 7 * s, 1.5 * s, 2.5, 1.6, this.G.dust, 0.45, 0, 2.2);
+    // Земляная пыль: столбом вверх и кольцом по земле
+    for (let i = N(7); i--;) {
+      const a = Math.random() * TAU, v = rand(0.4, 2.2) * s;
+      F.spawn(PUFF, x + Math.cos(a) * 0.5 * s, y + 0.5 * s, z + Math.sin(a) * 0.5 * s, Math.cos(a) * v, rand(3, 8.5) * q, Math.sin(a) * v,
+        rand(1.3, 2.3) * s, 1.7, rand(1.7, 3), G.puff, 0.8, 1.4, 1.5);
+    }
+    for (let i = 0, n = N(13); i < n; i++) {
+      const a = (i + Math.random() * 0.7) / n * TAU, v = rand(6.5, 10.5) * s;
+      F.spawn(i % 3 ? PUFF : WISP, x + Math.cos(a) * 0.8 * s, y + 0.35, z + Math.sin(a) * 0.8 * s, Math.cos(a) * v, rand(0.3, 1.1), Math.sin(a) * v,
+        rand(1.1, 1.8) * s, 1.9, rand(1.5, 2.9), G.dust, 0.5, -0.05, 2.7);
     }
   }
   airburst(x, y, z) {
+    const F = this.fx;
     this.flash(x, y, z, 30, 30, 0.25);
-    for (let i = 0; i < 8; i++) this.add.spawn(x, y, z, rand(-4, 4), rand(-4, 4), rand(-4, 4), rand(1.5, 3), 1.5, 0.3, C.fire2, 0.9, 0, 2);
-    for (let i = 0; i < 8; i++) this.normal.spawn(x, y, z, rand(-2, 2), rand(-1, 2), rand(-2, 2), rand(2, 4), 2, rand(3, 5), C.smoke, 0.6, -0.1, 0.5);
+    F.spawn(DOT, x, y, z, 0, 0, 0, 6, 0.4, 0.08, C.flash, 1, 0, 0, -1);
+    for (let i = 0; i < 6; i++) F.spawn(PUFF, x, y, z, rand(-4, 4), rand(-3, 4), rand(-4, 4), rand(1.3, 2.4), 1, rand(0.4, 0.8), C.soot, 0.95, 0, 3, 1.3, 1.8);
+    for (let i = 0; i < 8; i++) F.spawn(PUFF, x, y, z, rand(-2.4, 2.4), rand(-1.4, 2), rand(-2.4, 2.4), rand(1.8, 3.4), 1.2, rand(3.5, 6), C.soot, 0.7, -0.05, 0.9);
+    for (let i = 0; i < 8; i++) F.spawn(DOT, x, y, z, rand(-13, 13), rand(-9, 13), rand(-13, 13), 0.55, 0, rand(0.3, 0.6), C.spark, 1, 9, 0.6, -1, 1, 0.1);
   }
   impact(x, y, z, nx, ny, nz, mat) {
-    const N = this.normal;
-    let col = C.dirt, light = C.dirtL, sparks = 0;
-    if (mat === 'dirt') { col = this.G.dirt; light = this.G.light; }
+    const F = this.fx;
+    let col = C.dirt, light = C.dirtL, sparks = 0, soft = false;
+    if (mat === 'dirt') { col = this.G.dirt; light = this.G.dust; soft = true; }
     else if (mat === 'stone') { col = C.stone; light = C.dust; sparks = 1; }
     else if (mat === 'wood') { col = C.wood; light = C.dust; }
-    else if (mat === 'metal') { col = C.smokeL; light = C.stone; sparks = 4; }
-    else if (mat === 'sand') { col = C.sand; light = C.dust; }
-    for (let i = 0; i < 4; i++) {
-      N.spawn(x + nx * 0.05, y + ny * 0.05, z + nz * 0.05, nx * rand(1, 4) + rand(-1, 1), ny * rand(1, 4) + rand(0.5, 2.5), nz * rand(1, 4) + rand(-1, 1),
-        rand(0.06, 0.14), 0, rand(0.4, 0.8), col, 1, 12, 0.5);
-    }
-    N.spawn(x + nx * 0.2, y + ny * 0.2, z + nz * 0.2, nx * 0.6, 0.5, nz * 0.6, 0.35, 2.2, 0.9, light, 0.5, -0.1, 1.5);
+    else if (mat === 'metal') { col = C.smokeL; light = C.stone; sparks = 5; }
+    else if (mat === 'sand') { col = C.sand; light = C.dust; soft = true; }
+    // Земля выбрасывается столбиком вверх, камень и дерево — крошкой от поверхности
+    if (soft) {
+      for (let i = 0; i < 2; i++) F.spawn(SPRAY, x, y + 0.12, z, nx * 1.2 + rand(-0.5, 0.5), rand(2.6, 4.6), nz * 1.2 + rand(-0.5, 0.5), rand(0.32, 0.5), 1.4, rand(0.45, 0.7), i ? light : col, 1, 9, 0.5);
+      F.spawn(STREAK, x, y + 0.1, z, nx + rand(-0.6, 0.6), rand(4, 6.5), nz + rand(-0.6, 0.6), rand(0.5, 0.85), 0.4, rand(0.3, 0.45), col, 0.95, 10, 0.5, 0, 1, 0.3);
+    } else if (mat !== 'metal') for (let i = 0; i < 2; i++) F.spawn(SPRAY, x + nx * 0.08, y + ny * 0.08, z + nz * 0.08, nx * rand(1.5, 3.5) + rand(-0.7, 0.7), ny * 2 + rand(0.4, 1.8), nz * rand(1.5, 3.5) + rand(-0.7, 0.7), rand(0.22, 0.36), 1.5, rand(0.35, 0.6), i ? light : col, 1, 10, 0.6);
+    F.spawn(PUFF, x + nx * 0.2, y + ny * 0.2, z + nz * 0.2, nx * 0.9, 0.6, nz * 0.9, rand(0.32, 0.5), 2, rand(0.8, 1.3), light, mat === 'metal' ? 0.25 : 0.55, -0.1, 1.6);
     // Сколы камня и щепки
     if ((mat === 'stone' || mat === 'wood') && Math.random() < 0.6) {
       const sz = rand(0.025, 0.05);
       this.debris.spawn(x + nx * 0.05, y + ny * 0.05, z + nz * 0.05, nx * rand(1, 3) + rand(-1, 1), ny * 2 + rand(1, 3), nz * rand(1, 3) + rand(-1, 1),
         mat === 'wood' ? sz * 0.5 : sz, sz, mat === 'wood' ? sz * 2.5 : sz, mat === 'wood' ? 0x7a5a3a : 0x8a857a, rand(4, 6));
     }
-    for (let i = 0; i < sparks; i++) this.add.spawn(x, y, z, nx * 4 + rand(-3, 3), ny * 4 + rand(-1, 3), nz * 4 + rand(-3, 3), 0.07, 0, 0.18, C.spark, 1, 10, 1);
+    if (sparks > 1) F.spawn(DOT, x + nx * 0.05, y + ny * 0.05, z + nz * 0.05, 0, 0, 0, 0.6, 0.2, 0.06, C.flash, 1, 0, 0, -1);
+    for (let i = 0; i < sparks; i++) F.spawn(DOT, x, y, z, nx * 6 + rand(-4, 4), ny * 6 + rand(-1, 4), nz * 6 + rand(-4, 4), rand(0.2, 0.42), 0, rand(0.14, 0.3), C.spark, 1, 10, 1, -1, 1, 0.09);
   }
   blood(x, y, z, dx, dy, dz) {
-    for (let i = 0; i < 6; i++) {
-      this.normal.spawn(x, y, z, dx * rand(1, 3) + rand(-0.8, 0.8), dy * 2 + rand(0, 1.5), dz * rand(1, 3) + rand(-0.8, 0.8),
-        rand(0.06, 0.13), 0.3, rand(0.35, 0.6), C.blood, 0.9, 12, 0.4);
-    }
-    this.normal.spawn(x, y, z, dx * 0.6, 0.2, dz * 0.6, 0.3, 1.4, 0.35, C.blood, 0.45, 0, 2);
+    const F = this.fx;
+    for (let i = 0; i < 2; i++) F.spawn(SPRAY, x, y, z, dx * rand(1, 3) + rand(-0.6, 0.6), dy * 2 + rand(0, 1.3), dz * rand(1, 3) + rand(-0.6, 0.6), rand(0.2, 0.34), 1.1, rand(0.3, 0.5), C.blood, 0.95, 9, 0.5);
+    F.spawn(WISP, x, y, z, dx * 0.6, 0.2, dz * 0.6, 0.36, 1.6, 0.4, C.blood, 0.6, 0, 2);
   }
   muzzle(x, y, z, dx, dy, dz, big = false, light = false) {
+    const F = this.fx, b = big ? 1.7 : 1;
     if (light) this.flash(x + dx * 0.4, y + dy * 0.4, z + dz * 0.4, big ? 9 : 5, big ? 12 : 8, 0.06, 0xffc070);
-    this.add.spawn(x, y, z, dx * 2, dy * 2, dz * 2, big ? 0.9 : 0.55, 0.4, 0.05, C.flash, 1, 0, 0);
-    if (Math.random() < 0.5) this.normal.spawn(x + dx * 0.3, y + dy * 0.3, z + dz * 0.3, dx * 0.8, 0.3, dz * 0.8, 0.25, 3, 0.6, C.smokeL, 0.25, -0.2, 1);
+    // Язык пламени вдоль ствола и круглый отблеск у среза
+    F.spawn(DOT, x + dx * 0.24 * b, y + dy * 0.24 * b, z + dz * 0.24 * b, dx * 2, dy * 2, dz * 2, rand(0.75, 1.05) * b, 0.3, 0.05, C.flash, 1, 0, 0, -1, 1, 0.42);
+    F.spawn(DOT, x, y, z, 0, 0, 0, 0.42 * b, 0.3, 0.05, C.flash, 1, 0, 0, -1);
+    if (Math.random() < 0.6) F.spawn(PUFF, x + dx * 0.3, y + dy * 0.3, z + dz * 0.3, dx * 1.4, 0.3, dz * 1.4, 0.22 * b, 2.6, rand(0.6, 1), C.smokeL, 0.26, -0.2, 1.4);
   }
   smokePuff(x, y, z, s = 1, dark = false) {
-    this.normal.spawn(x + rand(-0.4, 0.4), y, z + rand(-0.4, 0.4), rand(-0.3, 0.3), rand(1, 2), rand(-0.3, 0.3), rand(1, 2) * s, 2.5, rand(3, 5), dark ? C.smoke : C.smokeL, 0.42, -0.15, 0.3);
+    this.fx.spawn(PUFF, x + rand(-0.4, 0.4) * s, y, z + rand(-0.4, 0.4) * s, rand(-0.3, 0.3), rand(1, 2), rand(-0.3, 0.3), rand(0.9, 1.6) * s, 2, rand(3, 5.5), dark ? C.soot : C.smokeL, dark ? 0.6 : 0.42, -0.15, 0.3);
   }
   fire(x, y, z, s = 1) {
-    this.add.spawn(x + rand(-0.5, 0.5) * s, y, z + rand(-0.5, 0.5) * s, rand(-0.3, 0.3), rand(1.5, 3), rand(-0.3, 0.3), rand(0.6, 1.2) * s, 0.5, rand(0.3, 0.6), Math.random() < 0.5 ? C.fire1 : C.fire2, 0.8, -1, 0.5);
+    const F = this.fx, hot = Math.random();
+    F.spawn(FLAME, x + rand(-0.45, 0.45) * s, y, z + rand(-0.45, 0.45) * s, rand(-0.3, 0.3), rand(1.3, 2.8), rand(-0.3, 0.3), rand(0.7, 1.35) * s, 0.5, rand(0.4, 0.75), C.soot, 0.95, -1, 0.5, 0.95 + hot * 0.4, 0.75);
+    if (hot < 0.25) F.spawn(PUFF, x, y + 0.7 * s, z, rand(-0.3, 0.3), rand(1.4, 2.4), rand(-0.3, 0.3), rand(0.6, 1) * s, 2.2, rand(1.6, 2.8), C.soot, 0.5, -0.2, 0.4, 0.5, 5);
+    else if (hot > 0.8) F.spawn(DOT, x + rand(-0.4, 0.4) * s, y + 0.4, z + rand(-0.4, 0.4) * s, rand(-0.8, 0.8), rand(1.8, 3.6), rand(-0.8, 0.8), 0.07, 0, rand(0.6, 1.3), C.spark, 1, -0.6, 0.4, -1);
   }
   // Струя огнемёта: языки пламени летят вдоль линии огня, раздуваются и поднимаются, на излёте — чёрный дым
   jet(x, y, z, dx, dy, dz, len) {
-    const V = 24, life = Math.max(0.12, len / V);
-    for (let i = 0; i < 6; i++) {
-      const o = i / 6 * 2 * Math.min(1, len / 4), k = 0.05 * V;
-      this.add.spawn(x + dx * o, y + dy * o, z + dz * o, dx * V + rand(-k, k), dy * V + rand(-k, k) * 0.6, dz * V + rand(-k, k),
-        rand(0.2, 0.32), rand(5, 8), life * rand(0.85, 1.15), i % 3 ? C.fire2 : C.fire1, 0.9, -1.5, 0.25);
+    const F = this.fx, V = 24, life = Math.max(0.12, len / V);
+    for (let i = 0; i < 5; i++) {
+      const o = i / 5 * 2 * Math.min(1, len / 4), k = 0.05 * V;
+      F.spawn(i % 2 ? FLAME : PUFF, x + dx * o, y + dy * o, z + dz * o, dx * V + rand(-k, k), dy * V + rand(-k, k) * 0.6, dz * V + rand(-k, k),
+        rand(0.24, 0.36), rand(4, 6.5), life * rand(0.9, 1.25), C.soot, 0.9, -1.5, 0.25, rand(0.85, 1.1), 0.4);
     }
     // Сплошное тело струи: чем дальше от сопла, тем шире
-    for (let i = 0; i < 11; i++) {
-      const o = Math.pow(Math.random(), 2.1) * len * 0.85, r = 0.02 + o * 0.035, sz = 0.2 + o * 0.13;
-      this.add.spawn(x + dx * o + rand(-r, r), y + dy * o + rand(-r, r), z + dz * o + rand(-r, r), dx * (3 + o), dy * (3 + o) + 0.5, dz * (3 + o),
-        sz * rand(0.8, 1.25), 0.8, rand(0.13, 0.24), i % 2 ? C.fire1 : C.fire2, 0.95, -1.5, 0.5);
+    for (let i = 0; i < 8; i++) {
+      const o = Math.pow(Math.random(), 2.1) * len * 0.85, r = 0.02 + o * 0.035, sz = 0.22 + o * 0.14;
+      F.spawn(i % 2 ? FLAME : PUFF, x + dx * o + rand(-r, r), y + dy * o + rand(-r, r), z + dz * o + rand(-r, r), dx * (3 + o), dy * (3 + o) + 0.5, dz * (3 + o),
+        sz * rand(0.85, 1.3), 0.8, rand(0.14, 0.26), C.soot, 0.85, -1.5, 0.5, rand(0.7, 1) + 0.35 * Math.max(0, 1 - o / 3), 0.4);
     }
-    if (Math.random() < 0.55) this.normal.spawn(x + dx * len * 0.85, y + dy * len * 0.85 + 0.5, z + dz * len * 0.85, dx * 2 + rand(-0.6, 0.6), rand(1.4, 2.6), dz * 2 + rand(-0.6, 0.6), rand(0.8, 1.4), 2.2, rand(1.4, 2.4), C.smoke, 0.4, -0.25, 0.6);
+    if (Math.random() < 0.6) F.spawn(PUFF, x + dx * len * 0.85, y + dy * len * 0.85 + 0.5, z + dz * len * 0.85, dx * 2 + rand(-0.6, 0.6), rand(1.4, 2.6), dz * 2 + rand(-0.6, 0.6), rand(0.8, 1.4), 2, rand(1.6, 2.8), C.soot, 0.6, -0.25, 0.6, 0.7, 5);
     if (len < 13) this.fire(x + dx * len, y + dy * len, z + dz * len, 1.1);
   }
   flareGlow(x, y, z) {
-    this.add.spawn(x, y, z, 0, 0, 0, 1.4, 0.2, 0.08, C.flare, 1, 0, 0);
-    this.add.spawn(x, y, z, 0, 0, 0, 0.5, 0, 0.08, C.flareCore, 1, 0, 0);
-    if (Math.random() < 0.4) this.normal.spawn(x, y, z, rand(-0.2, 0.2), rand(-0.2, 0.3), rand(-0.2, 0.2), 0.5, 3, 2, C.smokeL, 0.3, 0, 0.2);
+    const F = this.fx;
+    F.spawn(DOT, x, y, z, 0, 0, 0, 1.6, 0.2, 0.08, C.flare, 0.9, 0, 0, -1);
+    F.spawn(DOT, x, y, z, 0, 0, 0, 0.5, 0, 0.08, C.flareCore, 1, 0, 0, -1);
+    if (Math.random() < 0.4) F.spawn(PUFF, x, y, z, rand(-0.2, 0.2), rand(-0.2, 0.3), rand(-0.2, 0.2), 0.45, 2.6, 2, C.smokeL, 0.32, 0, 0.2);
   }
   // Гильза: вылетает вправо-вверх от затвора, звенит о землю
   casing(x, y, z, vx, vy, vz, color = 0xc9a24a, k = 1) {
@@ -528,27 +443,29 @@ export class Effects {
       this.debris.spawn(pc.x + rand(-1, 1) * pc.rad * 0.8, rand(pc.y0 + 0.2, Math.max(pc.y0 + 0.4, pc.y1)), pc.z + rand(-1, 1) * pc.rad * 0.8,
         ux * sp + rand(-2, 2), rand(1.5, 6), uz * sp + rand(-2, 2), wood ? sz * 0.5 : sz, sz * rand(0.6, 1), wood ? sz * rand(1.8, 3) : sz * rand(0.8, 1.2), pc.color, rand(10, 18));
     }
-    for (let i = 0; i < (pc.roofPiece ? 12 : 5); i++) {
-      this.normal.spawn(pc.x + rand(-1, 1) * pc.rad, rand(pc.y0 + 0.3, pc.y1 + 0.3), pc.z + rand(-1, 1) * pc.rad, rand(-1, 1), rand(0.4, 1.6), rand(-1, 1),
-        rand(1.6, 2.8), 2.2, rand(1.8, 3.4), pc.hay ? C.sand : C.dust, 0.5, -0.08, 0.9);
+    const F = this.fx, dust = pc.hay ? C.sand : C.dust;
+    for (let i = 0; i < (pc.roofPiece ? 12 : 6); i++) {
+      F.spawn(i % 4 ? PUFF : WISP, pc.x + rand(-1, 1) * pc.rad, rand(pc.y0 + 0.3, pc.y1 + 0.3), pc.z + rand(-1, 1) * pc.rad, ux * rand(0, 2.4) + rand(-1, 1), rand(0.4, 1.6), uz * rand(0, 2.4) + rand(-1, 1),
+        rand(1.4, 2.4), 1.7, rand(2, 4), dust, 0.62, -0.05, 0.9);
     }
+    for (let i = 0; i < 4; i++) F.spawn(SPRAY, pc.x + rand(-0.6, 0.6) * pc.rad, rand(pc.y0 + 0.4, pc.y1), pc.z + rand(-0.6, 0.6) * pc.rad, ux * rand(1, 5) + rand(-1.5, 1.5), rand(1.5, 5), uz * rand(1, 5) + rand(-1.5, 1.5), rand(1, 1.7), 1.2, rand(0.7, 1.2), wood ? C.wood : C.stone, 1, 11, 0.4);
   }
   // Пыль из-под гусениц и колёс
   dust(x, y, z, s = 1) {
-    this.normal.spawn(x, y, z, rand(-0.5, 0.5), rand(0.4, 1.1), rand(-0.5, 0.5), rand(0.8, 1.4) * s, 2.2, rand(1, 1.8), this.G.dust, 0.26, -0.1, 0.8);
+    this.fx.spawn(Math.random() < 0.5 ? PUFF : WISP, x, y, z, rand(-0.5, 0.5), rand(0.4, 1.1), rand(-0.5, 0.5), rand(0.8, 1.4) * s, 2, rand(1.1, 2.1), this.G.dust, 0.3, -0.1, 0.8);
   }
   // Клуб газа или дыма внутри облака радиуса r
   cloudPuff(type, x, y, z, r) {
-    const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * r * 0.85, gas = type === 'gas';
-    this.normal.spawn(x + Math.cos(a) * d, y + rand(0.3, gas ? 1.7 : 2.8), z + Math.sin(a) * d, rand(-0.35, 0.35), rand(0.02, 0.3), rand(-0.35, 0.35),
-      rand(3.2, 5), 0.7, rand(3.6, 5.6), gas ? (Math.random() < 0.5 ? C.gas : C.gas2) : (Math.random() < 0.5 ? C.smokeW : C.smokeW2), gas ? 0.32 : 0.6, -0.02, 0.25);
+    const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * r * 0.85, gas = type === 'gas', h = Math.random();
+    this.fx.spawn(gas && h < 0.45 ? WISP : PUFF, x + Math.cos(a) * d, y + rand(0.3, gas ? 1.7 : 2.8), z + Math.sin(a) * d, rand(-0.35, 0.35), rand(0.02, 0.3), rand(-0.35, 0.35),
+      rand(3, 4.8), 0.6, rand(3.6, 5.6), gas ? (h < 0.5 ? C.gas : C.gas2) : (h < 0.5 ? C.smokeW : C.smokeW2), gas ? 0.36 : 0.72, -0.02, 0.25);
   }
   heal(x, y, z) {
-    this.add.spawn(x + rand(-0.4, 0.4), y, z + rand(-0.4, 0.4), 0, 1.2, 0, 0.18, 0, 0.7, COL(0x70ff90), 0.8, 0, 0);
+    this.fx.spawn(DOT, x + rand(-0.4, 0.4), y, z + rand(-0.4, 0.4), 0, 1.2, 0, 0.2, 0, 0.7, C.heal, 0.8, 0, 0, -1);
   }
   update(dt, cam) {
-    this.normal.update(dt);
-    this.add.update(dt);
+    this.fx.update(dt, cam);
+    if (this.air) this.fx.mat.uniforms.uAir.value.set(this.air.uDensity.value, this.air.uFalloff.value, this.air.uBaseH.value);
     this.tracers.update(dt, cam);
     this.debris.update(dt, this.world);
     this.brass.update(dt, this.world);
@@ -566,7 +483,7 @@ export class Effects {
       while (this.veilT <= 0) {
         this.veilT += 0.11;
         const x = cam.x + rand(-26, 12), z = cam.z + rand(-22, 22), v = 7 + this.veil * 9;
-        this.normal.spawn(x, this.world.height(x, z) + rand(0.3, 3.6), z, v * rand(0.7, 1.2), rand(-0.1, 0.4), rand(-1, 1), rand(4, 8), 0.7, rand(1.4, 2.4), Math.random() < 0.5 ? C.sandL : C.sandV, 0.05 + 0.16 * this.veil, 0, 0);
+        this.fx.spawn(WISP, x, this.world.height(x, z) + rand(0.3, 3.6), z, v * rand(0.7, 1.2), rand(-0.1, 0.4), rand(-1, 1), rand(4, 8), 0.7, rand(1.4, 2.4), Math.random() < 0.5 ? C.sandL : C.sandV, 0.05 + 0.16 * this.veil, 0, 0);
       }
     }
     for (const e of this.emitters) {

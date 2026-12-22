@@ -13,6 +13,7 @@ import { ViewModel } from './viewmodel.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Gfx, makeSky, Grass } from './gfx.js';
+import { Litter } from './litter.js';
 import { Post, GFX_PRESETS, GFX_KEYS, SHADOW_LEVELS, GRASS_LEVELS, TONE, needsPost, LAYER_NO_GBUFFER, LAYER_FOLIAGE } from './post.js';
 import { View } from './lod.js';
 import { Assault } from './modes.js';
@@ -186,7 +187,11 @@ class Game {
     u.uCover.value = x.cover + (sand ? 0.3 : -0.25) * s;
     this.gfx.wind.value = x.wind * (0.85 + 0.9 * s);
     if (this.effects && this.effects.weather) this.effects.weather.setIntensity(x.kind === 2 ? 0.55 + 0.45 * s : sand ? 0.06 + 0.94 * s : lerp(0.42, 1, k), 1 + 1.4 * s);
-    if (this.effects) this.effects.veil = sand ? s : 0;
+    if (this.effects) {
+      this.effects.veil = sand ? s : 0;
+      this.effects.fx.sunlight(1 - 0.8 * s);
+      this.effects.fx.wind.set(0.75, 0.3).multiplyScalar(this.gfx.wind.value);
+    }
     if (this.post) this.post.setWeather(fogMul, 1 - 0.7 * s, 1);
     // В тумане и ливне боты замечают врага с меньшего расстояния
     this.viewK = 1 - (sand ? 0.55 : 0.42) * s;
@@ -198,7 +203,7 @@ class Game {
       if (o.isLight) return;
       const m = o.material;
       if (m && m.foliage) o.layers.set(LAYER_FOLIAGE);
-      else if (o.isPoints || o.isLine || o === this.sky || (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent || m.isShaderMaterial))) o.layers.set(LAYER_NO_GBUFFER);
+      else if (o.isPoints || o.isLine || o === this.sky || o.name === 'litter' || (m && !Array.isArray(m) && (m.alphaTest > 0 || m.transparent || m.isShaderMaterial))) o.layers.set(LAYER_NO_GBUFFER);
     });
     for (const l of [LAYER_NO_GBUFFER, LAYER_FOLIAGE]) {
       this.camera.layers.enable(l);
@@ -232,10 +237,13 @@ class Game {
     }
     if (this.post) { this.post.dispose(); this.post = null; }
     if (this.scene && this.world && needsPost(o)) this.post = new Post(this.renderer, this.scene, this.camera, this.viewmodel.scene, this.viewmodel.camera, o, this.postEnv(), this.gfx);
+    if (this.effects) this.effects.attach(this.post, this.camera);
     this.applyWeather();
     if (this.scene && this.world) {
       if (this.grass && this.grass.mesh) this.scene.remove(this.grass.mesh);
       this.grass = new Grass(this.scene, this.world, GRASS_LEVELS[o.grass] || null, this.gfx, (o.shadows || 0) >= 2);
+      if (this.litter && this.litter.group) this.scene.remove(this.litter.group);
+      this.litter = new Litter(this.scene, this.world, o.grass | 0, this.gfx, (o.shadows || 0) >= 2);
       if (this.effects) this.effects.setLights(o.lights || 3);
       this.markLayers();
     }
@@ -248,7 +256,6 @@ class Game {
     if (Math.abs(this.renderer.getPixelRatio() - pr) < 0.01) return;
     this.renderer.setPixelRatio(pr);
     if (this.post) this.post.setSize(this.renderer);
-    if (this.effects) this.effects.setScale(innerHeight * pr, this.camera.fov);
   }
   // Раз в секунду: средний кадр → FPS на экран; при разрешении «Авто» — подстраиваем его (но не ниже 70%)
   perfTick(dt) {
@@ -271,7 +278,6 @@ class Game {
     this.camera.updateProjectionMatrix();
     this.hud.resize();
     if (this.post) this.post.setSize(this.renderer);
-    if (this.effects) this.effects.setScale(h * this.renderer.getPixelRatio(), this.camera.fov);
     $('rotate').hidden = !(this.touch && h > w && this.state !== 'menu');
     if (this.state === 'deploy') this.drawDeployMap();
   }
@@ -329,6 +335,7 @@ class Game {
     };
     this.world.onCrater = (x, z, R, deform) => {
       if (this.grass) this.grass.invalidate(x, z, R);
+      if (this.litter) this.litter.invalidate(x, z, R);
       if (!deform) return;
       // Тела и ящики не висят над новой воронкой
       for (const s of this.soldiers) if (s.state !== 'alive' && (s.pos.x - x) ** 2 + (s.pos.z - z) ** 2 < R * R) s.onGround = false;
@@ -337,7 +344,6 @@ class Game {
       }
     };
     this.effects.brass.onBounce = (x, y, z) => { const c = this.camera.position; if ((c.x - x) ** 2 + (c.z - z) ** 2 < 25) this.audio.casing(); };
-    this.effects.setScale(innerHeight * this.renderer.getPixelRatio(), this.camera.fov);
     for (const sm of this.world.smokers) this.effects.emitters.push({ ...sm, size: 1 });
     this.soldierR = new SoldierRenderer(scene, 20, this.gfx);
     this.horseR = new HorseRenderer(scene, 6, this.gfx);
@@ -1699,7 +1705,6 @@ class Game {
     if (Math.abs(cam.fov - fov) > 0.05) {
       cam.fov = lerp(cam.fov, fov, Math.min(1, dt * 14));
       cam.updateProjectionMatrix();
-      this.effects.setScale(innerHeight * this.renderer.getPixelRatio(), cam.fov);
     }
     cam.updateMatrixWorld();
     this.audio.setListener(cam.position.x, cam.position.y, cam.position.z, this.viewYaw);
@@ -1774,6 +1779,7 @@ class Game {
     this.world.horizon.update(now, Math.min(0.1, now - (this.skyT || now)));
     this.skyT = now;
     if (this.grass) this.grass.update(this.camera.position);
+    if (this.litter) this.litter.update(this.camera.position);
     // Тени обновляем не каждый кадр (на средних и высоких настройках)
     this.frameN = (this.frameN || 0) + 1;
     if (this.renderer.shadowMap.enabled) this.renderer.shadowMap.needsUpdate = this.frameN % ((this.shadowCfg && this.shadowCfg.every) || 1) === 0;
