@@ -37,6 +37,7 @@ export const ICONS = {
   bomb: svg('<path d="M12 21.5c-2.6-2-4-4.6-4-7.5s1.4-5 4-6c2.6 1 4 3.1 4 6s-1.400 5.500-4 7.500z" fill="currentColor" fill-opacity=".25"/><path d="M12 8V3.500M8.500 3h7M8.500 3v3.500L12 8l3.500-1.500V3"/>'),
   // Парашют
   chute: svg('<path d="M3 10.500C3 6 7 3 12 3s9 3 9 7.500c-1.500-1-3-1-4.500 0-1.500-1-3-1-4.500 0-1.500-1-3-1-4.500 0-1.500-1-3-1-4.500 0z" fill="currentColor" fill-opacity=".25"/><path d="M3.500 10.500L11 18M20.500 10.500L13 18M7.500 10.500L11.600 18M16.500 10.500L12.400 18"/><circle cx="12" cy="20" r="1.800" fill="currentColor"/>'),
+  fix: svg('<path d="M14.6 6.4a4.2 4.2 0 0 0-5.5 5.2L3.6 17.1v3.3h3.3l5.5-5.5a4.2 4.2 0 0 0 5.2-5.5l-2.7 2.7-2.4-.6-.6-2.4z"/>'),
   exit: svg('<path d="M14 4H6v16h8"/><path d="M11 12h10M17 8l4 4-4 4"/>'),
   // Карта
   map: svg('<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="currentColor" fill-opacity=".15"/><path d="M9 4v14M15 6v14"/>'),

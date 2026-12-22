@@ -126,7 +126,7 @@ body.touch #btnInteract { right: auto; left: 50%; bottom: 88px; transform: trans
 body.touch #killfeed { top: max(8px, env(safe-area-inset-top)); right: calc(max(10px, env(safe-area-inset-right)) + 48px); font-size: 11px; }
 body.touch .kf:nth-child(n+5) { display: none; }
 body:not(.touch) #btnInteract { right: auto; left: 50%; bottom: 30%; transform: translateX(-50%); font-size: 17px; }
-body:not(.touch) #btnInteract::before { content: "E "; display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 4px; background: var(--brass); color: #1b160d; }
+body:not(.touch) #btnInteract::before { content: attr(data-key); display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 4px; background: var(--brass); color: #1b160d; }
 #reviveBar { position: absolute; left: 50%; top: 62%; width: 160px; height: 8px; transform: translateX(-50%); background: rgba(0,0,0,.5); border-radius: 4px; overflow: hidden; }
 #reviveBar i { display: block; height: 100%; background: var(--green); }
 #downed { position: absolute; left: 50%; bottom: 24%; transform: translateX(-50%); text-align: center; background: var(--panel); border: 1px solid var(--line); padding: 10px 18px 12px; border-radius: 12px; min-width: 250px; }
@@ -167,7 +167,8 @@ body.in-tank .cbtn.spot { right: calc(var(--R) + 210px); bottom: 190px; }
 .cbtn.mask { width: 46px; height: 46px; right: calc(var(--R) + 256px); bottom: 174px; }
 body.in-tank .cbtn.mask { display: none; }
 
-.cbtn.mg, .cbtn.exit { display: none; }
+.cbtn.mg, .cbtn.exit, .cbtn.fix { display: none; }
+body.in-tank.can-fix .cbtn.fix { display: grid; width: 54px; height: 54px; right: calc(var(--R) + 200px); bottom: 110px; }
 body.in-tank .cbtn.mg { display: grid; width: 66px; height: 66px; right: calc(var(--R) + 120px); bottom: 104px; }
 body.in-tank .cbtn.ads { right: calc(var(--R) + 132px); bottom: 190px; }
 body.in-tank .cbtn.exit { display: grid; width: 54px; height: 54px; right: calc(var(--R) + 6px); bottom: 20px; }
@@ -358,8 +359,8 @@ body.ready #loading { display: none; }
   <canvas id="minimap" class="noinput"></canvas>
   <div id="mapHint">карта</div>
   <div id="pcKeys" class="pckeys" hidden><kbd>WASD</kbd> ход · <kbd>Shift</kbd> бег · <kbd>ПКМ</kbd> прицел · <kbd>C</kbd> присесть · <kbd>Alt</kbd> лечь · <kbd>Q</kbd> пометить врага · <kbd>T</kbd> противогаз · <kbd>E</kbd> сесть в технику · <kbd>1</kbd>/<kbd>2</kbd> оружие · <kbd>M</kbd> карта · <kbd>H</kbd> ещё<span class="more"><br><kbd>R</kbd> перезарядка · <kbd>Пробел</kbd> прыжок · <kbd>G</kbd> граната · <kbd>F</kbd> снаряжение · <kbd>V</kbd> штык · <kbd>E</kbd> действие · <kbd>Tab</kbd> счёт · <kbd>Shift</kbd> в оптике — задержать дыхание</span></div>
-  <div id="pcKeysTank" class="pckeys" hidden><b>Вы в технике.</b> <kbd>W</kbd>/<kbd>S</kbd> газ и задний ход · <kbd>A</kbd>/<kbd>D</kbd> поворот · мышь — башня · <kbd>ЛКМ</kbd> орудие · <kbd>Пробел</kbd>/<kbd>F</kbd> пулемёт · <kbd>ПКМ</kbd> прицел наводчика · <kbd>Q</kbd> пометить · <kbd>E</kbd> или <kbd>X</kbd> — выйти</div>
-  <div id="pcKeysPlane" class="pckeys" hidden><b>Вы в самолёте.</b> мышь — куда лететь · <kbd>W</kbd>/<kbd>S</kbd> газ · <kbd>A</kbd>/<kbd>D</kbd> вираж · <kbd>ЛКМ</kbd> пулемёты · <kbd>Пробел</kbd>/<kbd>F</kbd> бомба (упадёт в жёлтый круг) · <kbd>ПКМ</kbd> прицел · <kbd>Q</kbd> пометить · <kbd>E</kbd> — прыгнуть с парашютом</div>
+  <div id="pcKeysTank" class="pckeys" hidden><b>Вы в технике.</b> <kbd>W</kbd>/<kbd>S</kbd> газ и задний ход · <kbd>A</kbd>/<kbd>D</kbd> поворот · мышь — башня · <kbd>ЛКМ</kbd> орудие · <kbd>Пробел</kbd>/<kbd>F</kbd> пулемёт · <kbd>ПКМ</kbd> прицел наводчика · <kbd>R</kbd> чинить · <kbd>Q</kbd> пометить · <kbd>E</kbd> или <kbd>X</kbd> — выйти</div>
+  <div id="pcKeysPlane" class="pckeys" hidden><b>Вы в самолёте.</b> мышь — куда лететь · <kbd>W</kbd>/<kbd>S</kbd> газ · <kbd>A</kbd>/<kbd>D</kbd> вираж · <kbd>ЛКМ</kbd> пулемёты · <kbd>Пробел</kbd>/<kbd>F</kbd> бомба (упадёт в жёлтый круг) · <kbd>ПКМ</kbd> прицел · <kbd>R</kbd> чинить · <kbd>Q</kbd> пометить · <kbd>E</kbd> — прыгнуть с парашютом</div>
   <div id="pcKeysHorse" class="pckeys" hidden><b>Вы верхом.</b> <kbd>W</kbd> рысь · <kbd>Shift</kbd> галоп · мышь — куда скакать · <kbd>A</kbd>/<kbd>D</kbd> в сторону · <kbd>Пробел</kbd> прыжок · <kbd>V</kbd> сабля · <kbd>ЛКМ</kbd> огонь (конь держит курс) · <kbd>E</kbd> — спешиться</div>
   <div id="killfeed"></div>
   <div id="status">
@@ -393,6 +394,7 @@ body.ready #loading { display: none; }
     <div class="cbtn gadget" data-btn="gadget"><span></span><em>снаряжение</em></div>
     <div class="cbtn mg" data-btn="mg"><span></span><em>пулемёт</em></div>
     <div class="cbtn exit" data-btn="exit"><span></span><em>выйти</em></div>
+    <div class="cbtn fix" data-btn="fix"><span></span><em>чинить</em></div>
     <div class="cbtn spot" data-btn="spot"><span></span><em>пометить</em></div>
     <div class="cbtn mask" data-btn="mask"><span></span><em>противогаз</em></div>
   </div>
@@ -486,7 +488,7 @@ body.ready #loading { display: none; }
       <li>Полевая пушка и станковый пулемёт у флагов: подойдите и нажмите «К орудию» / «К пулемёту».</li>
       <li>Самолёт: выберите его на экране высадки. Ведите пальцем справа — машина полетит туда, куда вы смотрите; джойстик — газ и вираж. «Бомба» упадёт в жёлтый круг, «прыгнуть» — выход с парашютом.</li>
       <li>Конь: подойдите и нажмите «Сесть верхом» или выберите его на экране высадки. Джойстик до упора вверх — галоп.</li>
-      <li>Танк: подойдите к своему танку и нажмите «Сесть в танк» или выберите «Танк» на экране высадки. В танке: «огонь» — орудие, «пулемёт», «оптика» — прицел наводчика с приближением ×3.5.</li>
+      <li>Танк: подойдите к своему танку и нажмите «Сесть в танк» или выберите «Танк» на экране высадки. В танке: «огонь» — орудие, «пулемёт», «оптика» — прицел наводчика с приближением ×3.5. Побитую машину чинят кнопкой с ключом: отъезжайте в укрытие и держите её.</li>
     </ul>
     <h3>Компьютер</h3>
     <ul>
@@ -497,9 +499,9 @@ body.ready #loading { display: none; }
       <li><kbd>Q</kbd> — пометить врага в перекрестии: на 7 секунд над ним загорится красный маркер, и он появится на карте у всей вашей стороны.</li>
       <li><kbd>T</kbd> — надеть или снять противогаз. В маске газ не страшен, но целиться через прицел нельзя.</li>
       <li>Орудия у флагов: подойдите к полевой пушке или станковому пулемёту и нажмите <kbd>E</kbd>. ЛКМ — огонь, ПКМ — приближение, <kbd>E</kbd> — отойти.</li>
-      <li>Самолёт: выберите его на экране высадки или подойдите к нему у штаба и нажмите <kbd>E</kbd>. Мышь — куда лететь, <kbd>W</kbd>/<kbd>S</kbd> — газ, <kbd>A</kbd>/<kbd>D</kbd> — вираж, ЛКМ — пулемёты, <kbd>Пробел</kbd> или <kbd>F</kbd> — бомба (упадёт в жёлтый круг), ПКМ — прицел, <kbd>E</kbd> — прыгнуть с парашютом.</li>
+      <li>Самолёт: выберите его на экране высадки или подойдите к нему у штаба и нажмите <kbd>E</kbd>. Мышь — куда лететь, <kbd>W</kbd>/<kbd>S</kbd> — газ, <kbd>A</kbd>/<kbd>D</kbd> — вираж, ЛКМ — пулемёты, <kbd>Пробел</kbd> или <kbd>F</kbd> — бомба (упадёт в жёлтый круг), ПКМ — прицел, <kbd>R</kbd> (держать) — залатать машину, <kbd>E</kbd> — прыгнуть с парашютом.</li>
       <li>Конь: подойдите и нажмите <kbd>E</kbd>. <kbd>W</kbd> — рысь, <kbd>Shift</kbd> — галоп, мышь — куда скакать, <kbd>V</kbd> — сабля, ЛКМ — огонь, <kbd>Пробел</kbd> — прыжок, <kbd>E</kbd> — спешиться.</li>
-      <li>Танк: подойдите к своему танку и нажмите <kbd>E</kbd> или выберите «Танк» на экране высадки. Если в танке бот, он уступит вам место. Внутри: ЛКМ — орудие, ПКМ — прицел наводчика, <kbd>Пробел</kbd> или <kbd>F</kbd> — пулемёт, <kbd>E</kbd> или <kbd>X</kbd> — выйти.</li>
+      <li>Танк: подойдите к своему танку и нажмите <kbd>E</kbd> или выберите «Танк» на экране высадки. Если в танке бот, он уступит вам место. Внутри: ЛКМ — орудие, ПКМ — прицел наводчика, <kbd>Пробел</kbd> или <kbd>F</kbd> — пулемёт, <kbd>R</kbd> (держать) — починить машину, <kbd>E</kbd> или <kbd>X</kbd> — выйти.</li>
     </ul>
     <h3>Прицелы</h3>
     <p>На экране высадки под классами выбирается прицел основного оружия: открытый (целик и мушка) или оптика ×2–×10. У разведчика — снайперская оптика ×6 или ×10.</p>

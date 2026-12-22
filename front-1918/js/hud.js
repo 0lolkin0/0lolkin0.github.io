@@ -197,7 +197,7 @@ export class Hud {
     if (h) { $('mountFill').style.width = clamp(h.hp / h.maxHp, 0, 1) * 100 + '%'; this.set('mountNum', Math.ceil(h.hp / h.maxHp * 100) + '%'); }
     if (p.crew) {
       const v = p.vehicle;
-      this.set('wname', v.cfg.name + (v.cfg.static || v.cfg.air ? ' · прочность ' : ' · броня ') + Math.ceil(v.hp / v.maxHp * 100) + '%');
+      this.set('wname', v.cfg.name + (v.cfg.static || v.cfg.air ? ' · прочность ' : ' · броня ') + Math.ceil(v.hp / v.maxHp * 100) + '%' + (v.fixing ? ' · ремонт' : ''));
       if (v.cfg.air) {
         this.set('mag', v.beltT > 0 ? '…' : v.belt);
         this.set('reserve', `бомбы ${'●'.repeat(v.bombs)}${'○'.repeat(v.cfg.bombs - v.bombs)} · ${Math.round(v.speed * 3.6)} км/ч · ${Math.max(0, Math.round(v.agl))} м`);
@@ -420,6 +420,11 @@ export class Hud {
           c.strokeStyle = v.reload > 0 ? 'rgba(255,120,80,0.9)' : 'rgba(120,255,140,0.95)';
           c.beginPath(); c.moveTo(pt[0] - 9 * D, pt[1]); c.lineTo(pt[0] + 9 * D, pt[1]); c.moveTo(pt[0], pt[1] - 9 * D); c.lineTo(pt[0], pt[1] + 9 * D); c.stroke();
         }
+      }
+      // Ремонт: зелёная дуга — сколько брони уже есть
+      if (v.fixing) {
+        c.lineWidth = 4 * D; c.strokeStyle = 'rgba(0,0,0,0.45)'; c.beginPath(); c.arc(cx, cy, 34 * D, 0, TAU); c.stroke();
+        c.strokeStyle = g.time - v.hitAt < 2 ? '#ff8a5a' : '#8fe07a'; c.beginPath(); c.arc(cx, cy, 34 * D, -Math.PI / 2, -Math.PI / 2 + (v.hp / v.maxHp) * TAU); c.stroke();
       }
       const wait = v.cfg.air ? v.beltT / v.cfg.beltT : v.cfg.aa ? 0 : v.reload / (v.cfg.reload || 1);
       if (wait > 0) {

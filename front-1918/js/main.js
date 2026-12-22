@@ -29,6 +29,7 @@ const nextFrame = () => new Promise((ok) => requestAnimationFrame(() => requestA
 const SAVE_KEY = 'front1918-save';
 const params = new URLSearchParams(location.search);
 const AUTOPLAY = params.has('autoplay');
+const FIX_HINT = { kind: 'fix', key: 'R', label: 'Починить машину (держать)' };
 // Запуск как приложение для ПК (Electron): своё окно, без установки PWA и сервис-воркера
 const DESKTOP = params.has('desktop') || /Electron/.test(navigator.userAgent);
 const SPEED = clamp(parseFloat(params.get('speed')) || 1, 0.1, 20);
@@ -1298,6 +1299,7 @@ class Game {
     t.input.steer = inp.mx;
     t.input.fire = inp.fire;
     t.input.mg = inp.mg;
+    t.input.fix = !!inp.fix;
     if (inp.ev.has('interact') || inp.ev.has('exit')) {
       t.exit();
       this.audio.engine(0);
@@ -1337,7 +1339,7 @@ class Game {
       const q = Math.min(1, dt * 2);
       this.camYaw += angleDiff(this.camYaw, a.yaw) * q; this.camPitch += ((a.back ? 0 : 0.12) - this.camPitch) * q;
     }
-    I.throttle = -inp.my; I.steer = inp.mx; I.fire = inp.fire; I.bomb = inp.mg || inp.ev.has('grenade');
+    I.throttle = -inp.my; I.steer = inp.mx; I.fire = inp.fire; I.bomb = inp.mg || inp.ev.has('grenade'); I.fix = !!inp.fix;
     if (inp.ev.has('interact') || inp.ev.has('exit')) {
       a.exit();
       this.audio.engine(0);
@@ -1890,10 +1892,13 @@ class Game {
   updateContextUI() {
     if (this.state !== 'play') return;
     const p = this.player;
-    const ctx = p.state === 'alive' && !p.vehicle ? this.ctxAction : null;
+    // Побитую машину можно починить: на телефоне появляется кнопка, на компьютере — подсказка
+    const v = p.state === 'alive' && p.crew && !p.crew.cfg.static ? p.crew : null, k = v ? v.hp / v.maxHp : 1;
+    document.body.classList.toggle('can-fix', k < 0.995);
+    const ctx = v && !this.input.touchMode ? (k < 0.7 && !v.fixing && this.time - v.hitAt > 1.5 ? FIX_HINT : null) : p.state === 'alive' && !p.vehicle ? this.ctxAction : null;
     const b = $('btnInteract');
     const want = ctx ? ctx.label : '';
-    if (b.dataset.label !== want) { b.dataset.label = want; b.textContent = want; b.hidden = !want; }
+    if (b.dataset.label !== want) { b.dataset.label = want; b.dataset.key = (ctx && ctx.key) || 'E'; b.textContent = want; b.hidden = !want; }
     const rv = $('reviveBar');
     rv.hidden = !this.reviving;
     if (this.reviving) rv.firstChild.style.width = clamp(this.reviveT / 1.1, 0, 1) * 100 + '%';

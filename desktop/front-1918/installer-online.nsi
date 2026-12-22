@@ -28,7 +28,7 @@ VIAddVersionKey /LANG=1049 "LegalCopyright" "0lolkin0"
 !define MUI_UNICON "app\icon.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Установка «${APPNAME}»"
-!define MUI_WELCOMEPAGE_TEXT "Шутер о Первой мировой войне: окопы, танки, цеппелины и бой с ботами.$\r$\n$\r$\nВо время установки из интернета скачается движок игры (около 115 МБ) — это займёт несколько минут.$\r$\n$\r$\nИгра будет работать на мощной видеокарте (NVIDIA / AMD), а не на встроенной графике процессора."
+!define MUI_WELCOMEPAGE_TEXT "Шутер о Первой мировой войне: окопы, танки, самолёты, конница, дирижабли и бой с ботами.$\r$\n$\r$\nВо время установки из интернета скачается движок игры (около 115 МБ) — это займёт несколько минут.$\r$\n$\r$\nИгра будет работать на мощной видеокарте (NVIDIA / AMD), а не на встроенной графике процессора."
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXE}"
 !define MUI_FINISHPAGE_RUN_TEXT "Запустить «${APPNAME}»"
 

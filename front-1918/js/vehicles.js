@@ -1,6 +1,6 @@
 // Техника: лёгкий и тяжёлый танки, броневик, зенитка, дирижабль поддержки для отстающей стороны и бипланы для атмосферы
 import * as THREE from './three.module.min.js';
-import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, dirFromYawPitch, raySphere, smoothstep, pbr } from './util.js';
+import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, dirFromYawPitch, raySphere, smoothstep, pbr, mend } from './util.js';
 import { TEAMS } from './config.js';
 import { profile, lathe, latheZ, capsule } from './models.js';
 import { PLAY, bagGeo } from './world.js';
@@ -416,12 +416,13 @@ export class Tank {
     for (const m of [this.hull, tm, this.gun]) { m.castShadow = true; m.receiveShadow = true; }
     game.scene.add(this.root);
     this.pos = new THREE.Vector3();
-    this.input = { throttle: 0, steer: 0, aimYaw: 0, aimPitch: 0, fire: false, mg: false };
+    this.input = { throttle: 0, steer: 0, aimYaw: 0, aimPitch: 0, fire: false, mg: false, fix: false };
     this.emitter = null;
     this.respawn();
   }
   respawn() {
     const w = this.game.world, s = this.spawnPt;
+    this.hitAt = -99; this.fixing = false;
     this.pos.set(s.x, w.height(s.x, s.z), s.z);
     this.yaw = s.yaw; this.speed = 0;
     this.turretYaw = s.yaw; this.gunPitch = 0;
@@ -438,8 +439,11 @@ export class Tank {
     this.root.visible = true;
     this.setEmitter(0);
   }
+  // Чем сильнее побита машина, тем гуще дым
+  smoke() { const k = this.hp / this.maxHp, l = k < 0.25 ? 3 : k < 0.55 ? 1.2 : 0; if (l !== this.smokeL) this.setEmitter(l); }
   setEmitter(level) {
     const fx = this.game.effects;
+    this.smokeL = level;
     if (this.emitter) { fx.emitters.splice(fx.emitters.indexOf(this.emitter), 1); this.emitter = null; }
     if (level > 0) { this.emitter = { x: 0, y: 0, z: 0, rate: level, size: 1 }; fx.emitters.push(this.emitter); }
   }
@@ -519,6 +523,8 @@ export class Tank {
     }
     const inp = this.input;
     if (!this.driver) { inp.throttle = 0; inp.steer = 0; inp.fire = false; inp.mg = false; }
+    // Чинят стоя: экипаж занят, орудия молчат
+    if (!cfg.static && mend(this, dt, 0.05)) { inp.throttle = 0; inp.steer = 0; inp.fire = false; inp.mg = false; }
     const prevSpeed = this.speed;
     const p = this.pos;
     if (cfg.static) {
@@ -652,14 +658,14 @@ export class Tank {
     if (!this.alive) return;
     const g = this.game;
     amount = Math.min(amount, this.hp);
-    this.hp -= amount;
+    this.hp -= amount; this.hitAt = g.time;
     if (attacker && attacker.team !== this.team && this.team >= 0) {
       g.addScore(attacker, Math.round(amount / 10) * 2, null);
       if (attacker.isPlayer) g.hud.hitMarker(false, false, true);
     }
     if (this.driver && this.driver.bot) this.driver.bot.onDamaged(attacker);
     if (this.driver && this.driver.isPlayer) { g.onPlayerHurt(0, attacker, 0, 0); g.shake(0.4); }
-    this.setEmitter(this.hp < this.maxHp * 0.25 ? 3 : this.hp < this.maxHp * 0.55 ? 1.2 : 0);
+    this.smoke();
     if (this.hp <= 0) this.destroy(attacker);
   }
   destroy(attacker) {

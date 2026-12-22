@@ -10,7 +10,7 @@ export class Input {
     this.g = game;
     this.moveX = 0; this.moveY = 0; this.sprint = false;
     this.lookDX = 0; this.lookDY = 0;
-    this.fire = false; this.ads = false; this.crouch = false; this.prone = false; this.mg = false;
+    this.fire = false; this.ads = false; this.crouch = false; this.prone = false; this.mg = false; this.fix = false;
     this.events = new Set();
     this.keys = new Set();
     this.touchMode = matchMedia('(pointer: coarse)').matches;
@@ -51,7 +51,7 @@ export class Input {
     this.g.onInputMode && this.g.onInputMode(touch);
   }
   reset() {
-    this.moveX = this.moveY = 0; this.sprint = false; this.fire = false; this.mg = false;
+    this.moveX = this.moveY = 0; this.sprint = false; this.fire = false; this.mg = false; this.fix = false;
     this.joy = null; this.look = null; this.fireIds.clear(); this.keys.clear();
     this.mouseFire = false; this.mouseAds = false;
     if (this.joyEl) this.joyEl.hidden = true;
@@ -80,6 +80,7 @@ export class Input {
         return;
       }
       if (b === 'mg') { this.mg = true; this.mgLatch = true; return; }
+      if (b === 'fix') { this.fix = true; return; }
       if (b === 'ads') { this.setAds(!this.ads); return; }
       if (b === 'crouch') { this.setCrouch(!this.crouch); return; }
       if (b === 'prone') { this.setProne(!this.prone); return; }
@@ -157,6 +158,7 @@ export class Input {
       if (b._pid !== e.pointerId) return;
       b.classList.remove('held');
       if (b.dataset.btn === 'mg') this.mg = false;
+      if (b.dataset.btn === 'fix') this.fix = false;
       b._pid = null;
     });
   }
@@ -204,6 +206,7 @@ export class Input {
       crouch: this.crouch, prone: this.prone,
       mg: this.mg || !!this.mgLatch || (inTank && (K.has('Space') || K.has('KeyF'))),
       hold: K.has('ShiftLeft') || K.has('ShiftRight'),
+      fix: this.fix || (inTank && K.has('KeyR')),
       ev: this.events,
     };
     this.lookDX = 0; this.lookDY = 0;

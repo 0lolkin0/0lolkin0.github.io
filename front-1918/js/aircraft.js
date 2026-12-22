@@ -1,7 +1,7 @@
 // Самолёты: биплан Антанты и триплан Центральных держав. За штурвалом игрок или бот-лётчик: пулемёты, бомбы,
 // выход с парашютом. Управление «нос идёт за взглядом»: пилот показывает, куда лететь, машина сама кренится и доворачивает
 import * as THREE from './three.module.min.js';
-import { GeoBuilder, clamp, lerp, smoothstep, angleDiff, yawTo, dirFromYawPitch, pbr, lowSeg, DEG, TAU, rand } from './util.js';
+import { GeoBuilder, clamp, lerp, smoothstep, angleDiff, yawTo, dirFromYawPitch, pbr, lowSeg, DEG, TAU, rand, mend } from './util.js';
 import { TEAMS } from './config.js';
 import { latheZ, capsule, profile } from './models.js';
 import { PLAY, HALF } from './world.js';
@@ -227,7 +227,7 @@ export class Plane {
     this.racks = [-0.55, 0.55, 0].map((x) => add(G.bomb, [x * 1.5, team ? -0.74 : -0.62, -0.55]));
     game.scene.add(this.root);
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
-    this.input = { throttle: 0, steer: 0, aimYaw: 0, aimPitch: 0, fire: false, bomb: false };
+    this.input = { throttle: 0, steer: 0, aimYaw: 0, aimPitch: 0, fire: false, bomb: false, fix: false };
     this.strip = runway(game, team);
     this.emitter = null;
     this.respawn();
@@ -240,14 +240,16 @@ export class Plane {
     this.hp = this.maxHp; this.alive = true; this.flying = false; this.falling = false; this.back = false;
     this.driver = null; this.takeoffT = 0; this.respawnT = 0; this.rpm = 0;
     this.belt = this.cfg.belt; this.beltT = 0; this.mgCd = 0; this.bombs = this.cfg.bombs; this.bombT = 0; this.bombCd = 0; this.bombHeld = false;
-    this.lastHit = -99; this.lastFoe = null; this.spottedUntil = 0; this.lastDriverExit = -99; this.side = 1;
+    this.lastHit = -99; this.hitAt = -99; this.fixing = false; this.lastFoe = null; this.spottedUntil = 0; this.lastDriverExit = -99; this.side = 1;
     this.mat.color.setHex(0xffffff);
     this.root.visible = true; this.pilot.visible = false;
     this.setEmitter(0);
     this.sync(0);
   }
+  smoke() { const k = this.hp / this.maxHp, l = k < 0.3 ? 15 : k < 0.6 ? 6 : 0; if (l !== this.smokeL) this.setEmitter(l); }
   setEmitter(level) {
     const E = this.game.effects.emitters;
+    this.smokeL = level;
     if (this.emitter && !level) { E.splice(E.indexOf(this.emitter), 1); this.emitter = null; }
     if (level) { if (!this.emitter) E.push((this.emitter = { x: this.pos.x, y: this.pos.y, z: this.pos.z, rate: level, size: 0.8 })); this.emitter.rate = level; }
   }
@@ -312,6 +314,7 @@ export class Plane {
       return;
     }
     const cfg = this.cfg, I = this.input;
+    if (mend(this, dt, 0.035)) { I.fire = false; I.bomb = false; } // лётчик латает машину на лету, но стрелять в это время не может
     this.mgCd -= dt; this.bombCd -= dt;
     if (this.beltT > 0 && (this.beltT -= dt) <= 0) this.belt = cfg.belt;
     if (this.bombs < cfg.bombs && (this.bombT -= dt) <= 0) { this.bombs++; this.bombT = cfg.bombT; }
@@ -436,7 +439,7 @@ export class Plane {
     const g = this.game;
     if (this.takeoffT > 0 || !this.flying) amount *= 0.35;
     amount = Math.min(amount, this.hp);
-    this.hp -= amount;
+    this.hp -= amount; this.hitAt = g.time;
     if (attacker && attacker.team !== this.team) {
       this.lastHit = g.time; this.lastFoe = attacker;
       g.addScore(attacker, Math.round(amount / 10) * 2, null);
@@ -444,7 +447,7 @@ export class Plane {
     }
     const d = this.driver;
     if (d && d.isPlayer) { g.onPlayerHurt(0, attacker, 0, 0); g.shake(clamp(amount / 60, 0.12, 0.6)); }
-    this.setEmitter(this.hp < this.maxHp * 0.3 ? 15 : this.hp < this.maxHp * 0.6 ? 6 : 0);
+    this.smoke();
     if (this.hp <= 0) this.destroy(attacker);
   }
   destroy(attacker) {

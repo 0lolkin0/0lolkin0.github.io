@@ -486,6 +486,9 @@ export class BotBrain {
       }
     }
     this.objT -= dt;
+    // Рядом никого, а броня побита — экипаж останавливается и чинит машину
+    if (tank.hp < tank.maxHp * (ti.fix ? 0.85 : 0.5) && !this.target && g.time - tank.hitAt > 4) { ti.fix = true; ti.throttle = 0; ti.steer = 0; ti.fire = false; ti.mg = false; return; }
+    ti.fix = false;
     // Движение
     let thr = 0, steer = 0;
     if (this.path && this.pi < this.path.length) {

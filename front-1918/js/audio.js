@@ -190,6 +190,15 @@ export class GameAudio {
     this.noiseBurst(this.master, t0, 0.06, 2600, 0.15, 'bandpass', 2);
     this.noiseBurst(this.master, t0 + 0.3, 0.06, 1900, 0.15, 'bandpass', 2);
   }
+  // Ключ по железу: негромко, внутри чуть глуше
+  wrench(x, y, z, own) {
+    if (!this.ctx) return;
+    let pan = 0, att = 1;
+    if (!own) { const s = this.spatial(x, y, z); if (s.d > 30) return; pan = s.pan; att = 1 / (1 + s.d / 5); }
+    const o = this.out(pan), f = 1300 + Math.random() * 500;
+    this.tone(o, this.t, 0.1, f, f * 0.94, 0.045 * att, 'triangle');
+    this.noiseBurst(o, this.t, 0.03, 2600, 0.07 * att, 'bandpass', 2);
+  }
   empty() { if (this.ctx) this.tone(this.master, this.t, 0.04, 1200, 1000, 0.08, 'square'); }
   step(x, y, z, own, soft = 1) {
     if (!this.ctx) return;

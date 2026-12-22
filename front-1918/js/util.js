@@ -10,6 +10,23 @@ export const smoothstep = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 // Кратчайшая разница углов: на сколько повернуть от a, чтобы попасть в b
+// Ремонт машины изнутри: пока держат кнопку, прибывает доля прочности в секунду. После попадания — две секунды паузы
+export function mend(v, dt, rate) {
+  const g = v.game;
+  v.fixing = !!v.input.fix && !!v.driver && v.hp < v.maxHp;
+  if (!v.fixing) { if (!v.driver) v.input.fix = false; return false; }
+  if (g.time - v.hitAt < 2) return true;
+  v.hp = Math.min(v.maxHp, v.hp + v.maxHp * rate * dt);
+  v.smoke();
+  v.fixT = (v.fixT || 0) - dt;
+  if (v.fixT <= 0) {
+    v.fixT = rand(0.55, 1);
+    const a = Math.random() * 6.28, r = 1.1, x = v.pos.x + Math.sin(a) * r, y = v.pos.y + (v.cfg.hitY || 0.4) + 0.5, z = v.pos.z + Math.cos(a) * r;
+    g.effects.impact(x, y, z, Math.sin(a), 0.5, Math.cos(a), 'metal');
+    g.audio.wrench(x, y, z, v.driver.isPlayer);
+  }
+  return true;
+}
 export function angleDiff(a, b) {
   let d = (b - a) % TAU;
   if (d > Math.PI) d -= TAU;
