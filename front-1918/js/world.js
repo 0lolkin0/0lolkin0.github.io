@@ -2123,10 +2123,16 @@ export class World {
   }
 
   // Перед отрисовкой: какие деревья видны, какие вблизи, а какие только бросают тень
-  cull(view, nearR) { for (const f of this.treeFields) f.update(view, nearR); }
+  cull(view, nearR) {
+    const v = view.still;
+    if (this.cullAt === v.stamp && this.cullR === nearR && !this.treesMoved) return;
+    this.cullAt = v.stamp; this.cullR = nearR; this.treesMoved = false;
+    for (const f of this.treeFields) f.update(v, nearR);
+  }
   update(dt) {
     for (const m of this.windmills) m.rotation.z += dt * 0.35;
     // Падающие деревья: наклон ускоряется, как у настоящего ствола; у земли — удар и пыль
+    if (this.falling.length) this.treesMoved = true;
     for (let i = this.falling.length - 1; i >= 0; i--) {
       const t = this.falling[i], f = t.fall;
       f.v += dt * (0.9 + Math.sin(Math.min(f.a, 1.5)) * 4.2);

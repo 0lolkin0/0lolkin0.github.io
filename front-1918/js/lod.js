@@ -3,7 +3,7 @@
 // Основной проход рисует первую часть, карта теней — обе
 import * as THREE from './three.module.min.js';
 
-const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4();
+const _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _wide = new THREE.Matrix4();
 const TAN0 = Math.tan((37.5 * Math.PI) / 180);
 
 export class View {
@@ -12,12 +12,31 @@ export class View {
     this.x = 0; this.y = 0; this.z = 0;
     this.k = 1;       // приближение: в прицеле дальнее кажется ближе, детализация нужна выше
     this.shR = 0;     // полуразмер карты теней, 0 — теней нет
-    this.pad = 0;
+    this.pad = 0; this.slack = 0;
     this.sx = 0; this.sy = 1; this.sz = 0;
+  }
+  // Для неподвижного (деревьев) отбор делается с запасом в 3° и метр и повторяется, только когда камера из него вышла:
+  // stamp меняется вместе с отбором
+  stay(cam, sun, shR, every) {
+    const S = this.still || (this.still = new View()), e = cam.matrixWorld.elements, P = cam.projectionMatrix.elements, L = S.last || (S.last = new Float64Array(12));
+    const dx = e[12] - L[0], dy = e[13] - L[1], dz = e[14] - L[2];
+    if (S.stamp && dx * dx + dy * dy + dz * dz < 1 && e[8] * L[3] + e[9] * L[4] + e[10] * L[5] > 0.99863 && e[0] * L[6] + e[1] * L[7] + e[2] * L[8] > 0.99863
+      && Math.abs(P[0] - L[9]) < 1e-3 && Math.abs(P[5] - L[10]) < 1e-3 && shR === S.shR && L[11] === sun.x) return;
+    L.set([e[12], e[13], e[14], e[8], e[9], e[10], e[0], e[1], e[2], P[0], P[5], sun.x]);
+    _wide.copy(cam.projectionMatrix);
+    const W = _wide.elements, a = 0.056;
+    W[0] = 1 / Math.tan(Math.min(1.5, Math.atan(1 / P[0]) + a)); W[5] = 1 / Math.tan(Math.min(1.5, Math.atan(1 / P[5]) + a));
+    S.slack = 1.1;
+    S.set(_wide, cam, sun, shR, every);
+    S.stamp = (S.stamp || 0) + 1;
   }
   // sun — направление на солнце, shR — радиус теней, every — раз в сколько кадров они обновляются
   update(cam, sun, shR, every) {
-    _fr.setFromProjectionMatrix(_pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    this.set(cam.projectionMatrix, cam, sun, shR, every);
+    this.stay(cam, sun, shR, every);
+  }
+  set(proj, cam, sun, shR, every) {
+    _fr.setFromProjectionMatrix(_pm.multiplyMatrices(proj, cam.matrixWorldInverse));
     for (let i = 0; i < 6; i++) {
       const pl = _fr.planes[i], o = i * 4;
       this.p[o] = pl.normal.x; this.p[o + 1] = pl.normal.y; this.p[o + 2] = pl.normal.z; this.p[o + 3] = pl.constant;
@@ -33,14 +52,14 @@ export class View {
     this.hl = Math.hypot(this.hx, this.hz);
   }
   sees(x, y, z, r) {
-    const p = this.p;
+    const p = this.p; r += this.slack;
     for (let o = 0; o < 24; o += 4) if (p[o] * x + p[o + 1] * y + p[o + 2] * z + p[o + 3] < -r) return false;
     return true;
   }
   // Попадает ли в кадр тень предмета высотой h (центр в середине высоты, радиус r)
   shades(x, y, z, r, h) {
     if (!this.shR) return false;
-    const R = this.shR * 1.45 + h * this.hl + r;
+    const R = this.shR * 1.45 + h * this.hl + r + this.slack;
     const dx = x - this.x, dz = z - this.z;
     if (dx * dx + dz * dz > R * R) return false;
     const L = h * 0.5;

@@ -1393,30 +1393,48 @@ class Game {
     if (this.state === 'play' || this.state === 'deploy') this.playerControl(dt, this.state === 'play' ? inp : { ...inp, ev: new Set(), dx: 0, dy: 0 });
     for (const s of this.soldiers) if (s.bot && !s.isPlayer) s.bot.update(dt);
     for (const s of this.soldiers) s.update(dt);
-    // Расталкиваем солдат
+    // Расталкиваем солдат. Список держим по порядку вдоль X (от кадра к кадру он почти не меняется): сравниваем только соседей
     const S = this.soldiers;
-    for (let i = 0; i < S.length; i++) {
-      const a = S[i];
+    if (this.byXof !== S || this.byX.length !== S.length) { this.byXof = S; this.byX = S.slice(); }
+    const O = this.byX, N = O.length;
+    for (let i = 1; i < N; i++) {
+      const s = O[i], x = s.pos.x;
+      let j = i - 1;
+      while (j >= 0 && O[j].pos.x > x) { O[j + 1] = O[j]; j--; }
+      O[j + 1] = s;
+    }
+    for (let i = 0; i < N; i++) {
+      const a = O[i];
       if (a.state !== 'alive' || a.vehicle) continue;
-      for (let j = i + 1; j < S.length; j++) {
-        const b = S[j];
+      for (let j = i + 1; j < N; j++) {
+        const b = O[j], dx = b.pos.x - a.pos.x;
+        if (dx > 0.75) break;
         if (b.state !== 'alive' || b.vehicle) continue;
-        const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z, d2 = dx * dx + dz * dz;
+        const dz = b.pos.z - a.pos.z, d2 = dx * dx + dz * dz;
         if (d2 < 0.56 && Math.abs(a.pos.y - b.pos.y) < 1.5 && d2 > 1e-6) {
           const d = Math.sqrt(d2), k = (0.75 - d) / d * 0.5;
           a.pos.x -= dx * k; a.pos.z -= dz * k; b.pos.x += dx * k; b.pos.z += dz * k;
         }
       }
-      for (const v of this.tanks) {
-        if (!v) continue;
+    }
+    const from = (x) => { let lo = 0, hi = N; while (lo < hi) { const m = (lo + hi) >> 1; if (O[m].pos.x < x) lo = m + 1; else hi = m; } return lo; };
+    for (const v of this.tanks) {
+      if (!v) continue;
+      const vr = v.cfg.radius + 0.2, end = v.pos.x + vr;
+      for (let i = from(v.pos.x - vr); i < N && O[i].pos.x <= end; i++) {
+        const a = O[i];
+        if (a.state !== 'alive' || a.vehicle) continue;
         const dx = a.pos.x - v.pos.x, dz = a.pos.z - v.pos.z, d2 = dx * dx + dz * dz;
-        const vr = v.cfg.radius + 0.2;
         if (d2 < vr * vr && d2 > 1e-6 && Math.abs(a.pos.y - v.pos.y) < 2.5) {
           const d = Math.sqrt(d2);
           a.pos.x = v.pos.x + (dx / d) * vr; a.pos.z = v.pos.z + (dz / d) * vr;
         }
       }
-      for (const h of this.horses) if (h.alive) h.pushOut(a.pos);
+    }
+    for (const h of this.horses) {
+      if (!h.alive) continue;
+      const end = h.pos.x + 1.7;
+      for (let i = from(h.pos.x - 1.7); i < N && O[i].pos.x <= end; i++) if (O[i].state === 'alive' && !O[i].vehicle) h.pushOut(O[i].pos);
     }
     for (const v of this.vehicles) v.update(dt);
     // Машины не проезжают друг сквозь друга (и сквозь подбитые остовы)

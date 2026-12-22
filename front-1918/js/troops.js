@@ -401,34 +401,37 @@ export class SoldierRenderer {
       s.lod = view.dist2(p.x, p.z) < nearR * nearR * (s.lod === 0 ? 1.15 : 1) ? 0 : 1;
       (vis ? seen : shade).push(s);
     }
+    this.tick = (this.tick || 0) + 1;
     for (const m of this.meshes) m.n = 0;
-    for (const s of seen) this.put(s, time, s.lod);
+    // Дальним позу считаем через кадр: на таком расстоянии этого не видно
+    for (const s of seen) this.put(s, time, s.lod, s.lod && view.dist2(s.pos.x, s.pos.z) > 900 ? 2 : 1);
     for (const m of this.meshes) m.vis = m.n;
     // Кто за кадром, но бросает в него тень, — всегда упрощённый
-    for (const s of shade) this.put(s, time, 1);
+    for (const s of shade) this.put(s, time, 1, 3);
     for (const m of this.meshes) {
       if (m.n) { markRange(m.instanceMatrix, m.n); markRange(m.instanceColor, m.n); }
       m.setCounts(m.vis, m.n);
     }
   }
-  put(s, time, lv) {
+  // every — раз в сколько кадров считать позу; между ними берём прошлую и сдвигаем вслед за бойцом
+  put(s, time, lv, every = 1) {
+    let c = s.poseC;
+    if (!c) {
+      // Форма у всех немного разная: выгоревшая, поновее, в пыли
+      const n = s.id * 2.3 + s.team * 17, t = 0.88 + hash(n) * 0.22, w = (hash(n + 0.5) - 0.5) * 0.07;
+      c = s.poseC = { by: null, lv: -1, state: '', n: 0, m: [], tint: [], a: new Float32Array(16 * 20), x: 0, y: 0, z: 0, r: t * (1 + w), g: t, b: t * (1 - w), face: Math.floor(hash(n + 0.9) * FACE_N) };
+    }
+    if (s.state === 'dead' && s.lieT >= 1) every = 12; // убитый уже не шевелится
+    if (every > 1 && (this.tick + s.id) % every && c.by === this && c.lv === lv && c.state === s.state) { this.replay(c, s.pos); return; }
     const T = this.teams[s.team], E = s.elite && T.elite[s.elite.id];
     this.pose(s, time);
-    // Форма у всех немного разная: выгоревшая, поновее, в пыли
-    const n = s.id * 2.3 + s.team * 17, t = 0.88 + hash(n) * 0.22, w = (hash(n + 0.5) - 0.5) * 0.07, cr = t * (1 + w), cg = t, cb = t * (1 - w);
-    const add = (m, M, tint) => {
-      const i = m.n;
-      if (i >= m.cap) return;
-      m.n++;
-      M.toArray(m.instanceMatrix.array, i * 16);
-      const C = m.instanceColor.array;
-      if (tint) { C[i * 3] = cr; C[i * 3 + 1] = cg; C[i * 3 + 2] = cb; } else C[i * 3] = C[i * 3 + 1] = C[i * 3 + 2] = 1;
-    };
+    c.by = this; c.lv = lv; c.state = s.state; c.n = 0; c.x = s.pos.x; c.y = s.pos.y; c.z = s.pos.z;
+    const add = (m, M, tint) => { M.toArray(c.a, c.n * 16); c.m[c.n] = m; c.tint[c.n] = tint; c.n++; };
     const torso = this.torso.matrixWorld;
     add((E ? E.torso : T.torso)[lv], torso, true);
     const masked = s.maskT > 0.5 && !(s.elite && s.elite.gas);
     if (lv === 0) {
-      if (!(s.elite && s.elite.id === 'flamer')) add(this.faces[Math.floor(hash(n + 0.9) * FACE_N)], _head, false);
+      if (!(s.elite && s.elite.id === 'flamer')) add(this.faces[c.face], _head, false);
       add(E ? E.gear : T.gear, _head, true);
       if (masked) add(this.mask[0], _head, false);
     } else if (masked) add(this.mask[1], _mat.copy(torso).multiply(NECK), false);
@@ -436,6 +439,19 @@ export class SoldierRenderer {
     if (this.gunOn) add(this.guns[s.sabreT > 0 && s.state === 'alive' ? 'sabre' : s.weapon.id][lv], _gun, false);
     add(T.thigh[lv], this.thL.matrixWorld, true); add(T.shin[lv], this.shL.matrixWorld, true);
     add(T.thigh[lv], this.thR.matrixWorld, true); add(T.shin[lv], this.shR.matrixWorld, true);
+    this.replay(c, s.pos);
+  }
+  replay(c, pos) {
+    const dx = pos.x - c.x, dy = pos.y - c.y, dz = pos.z - c.z, a = c.a;
+    for (let k = 0; k < c.n; k++) {
+      const m = c.m[k], i = m.n;
+      if (i >= m.cap) continue;
+      m.n++;
+      const M = m.instanceMatrix.array, C = m.instanceColor.array, o = i * 16, q = k * 16, t = i * 3;
+      for (let e = 0; e < 16; e++) M[o + e] = a[q + e];
+      M[o + 12] += dx; M[o + 13] += dy; M[o + 14] += dz;
+      if (c.tint[k]) { C[t] = c.r; C[t + 1] = c.g; C[t + 2] = c.b; } else C[t] = C[t + 1] = C[t + 2] = 1;
+    }
   }
 }
 const AIM = [0, 0, 0], ZERO = [0, 0, 0], NECK = new THREE.Matrix4().makeTranslation(...RIG.neck);
