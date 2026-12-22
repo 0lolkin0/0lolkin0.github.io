@@ -191,8 +191,8 @@ export class Effects {
       const dx = f.x - cam.x, dz = f.z - cam.z, d2 = dx * dx + dz * dz;
       if (d2 > 160 * 160) continue;
       if (d2 < bd) { bd = d2; best = f; }
-      f.acc = (f.acc || 0) + dt * (this.night ? (d2 < 3600 ? 15 : 7) : 0.6);
-      while (f.acc > 1) { f.acc -= 1; if (this.night) this.fire(f.x, f.y + 0.3, f.z, 0.5, false); else this.smokePuff(f.x, f.y + 0.5, f.z, 0.3); }
+      f.acc = (f.acc || 0) + dt * (this.night ? (d2 < 3600 ? 15 : 7) : d2 < 6400 ? 5 : 0);
+      while (f.acc > 1) { f.acc -= 1; if (this.night) this.fire(f.x, f.y + 0.3, f.z, 0.5, false); else this.thread(f.x, f.y + 0.45, f.z); }
     }
     const L = this.fireL;
     if (!L) return;
@@ -204,6 +204,8 @@ export class Effects {
     L.position.set(f.x + Math.sin(t * 9) * 0.06, f.y + 1.05 + Math.sin(t * 13) * 0.05, f.z);
     L.intensity = 17 * this.fireK * (0.86 + 0.09 * Math.sin(t * 11.3) + 0.07 * Math.sin(t * 23.7 + 1.3));
   }
+  // Тонкая струйка дыма: угли костра, труба полевой кухни
+  thread(x, y, z) { this.fx.spawn(WISP, x + rand(-0.06, 0.06), y, z + rand(-0.06, 0.06), rand(-0.08, 0.08), rand(0.8, 1.15), rand(-0.08, 0.08), rand(0.26, 0.4), 3.2, rand(2.6, 4.2), C.smokeL, 0.2, -0.03, 0.15); }
   // Осветительная ракета: взлетает над полем, раскрывает парашют и долго опускается, заливая землю белым светом
   starShell(dt, cam) {
     const L = this.starL, F = this.fx, S = this.star;
@@ -467,7 +469,7 @@ export class Effects {
     }
     for (const e of this.emitters) {
       e.acc = (e.acc || 0) + dt * e.rate;
-      while (e.acc > 1) { e.acc -= 1; this.smokePuff(e.x, e.y, e.z, e.size || 1, true); }
+      while (e.acc > 1) { e.acc -= 1; if (e.thin) this.thread(e.x, e.y, e.z); else this.smokePuff(e.x, e.y, e.z, e.size || 1, true); }
     }
   }
 }

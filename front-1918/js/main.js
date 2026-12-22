@@ -342,7 +342,7 @@ class Game {
     this.viewmodel.setEnv(this.world, this.envRT.texture);
     this.effects = new Effects(scene, this.quality, def.theme, T);
     this.effects.world = this.world; this.effects.fires = this.world.fires;
-    this.effects.onStar = (x, y, z) => this.audio.throwSnd && this.audio.pop(x, y + 20, z);
+    this.effects.onStar = (x, y, z) => { if (this.state === 'play') this.audio.pop(x, y + 20, z); };
     if (this.effects.weather) this.effects.weather.setWorld(this.world, this.gfx);
     this.gfx.wind.value = T.wind ?? (T.weather === 'rain' ? 1.25 : 1);
     // Разрушения: обломки, пыль и звук; штабель снарядов детонирует с задержкой
@@ -1479,7 +1479,7 @@ class Game {
       this.respawnBots(dt);
       this.director(dt);
       this.updateWeather(dt);
-      if (this.effects.night) this.viewK = this.viewW * (1 + 0.3 * this.effects.starK); // под осветительной ракетой видно дальше
+      if (this.effects.night) this.viewK = (this.viewW || 1) * (1 + 0.3 * this.effects.starK); // под осветительной ракетой видно дальше
     }
     this.world.update(dt);
     // Смерть игрока → экран развёртывания

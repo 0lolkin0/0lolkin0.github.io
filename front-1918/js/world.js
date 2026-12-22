@@ -1227,7 +1227,7 @@ export class World {
     const [tx, tz] = this.L(st, 0, 0.6);
     this.sb.box(1.6, 0.9, 1.8, tx, y + 2.2, tz, rust, (st.yaw || 0) + 0.4, 0, 0.3);
     this.addBox(st.x, st.z, y, y + 2.4, 2.0, 3.3, st.yaw || 0, 'metal');
-    this.smokers.push({ x: st.x, y: y + 2.5, z: st.z, rate: 0.6 });
+    this.smokers.push({ x: st.x, y: y + 2.4, z: st.z, rate: 1.8 });
   }
 
   // Доски в окопах и мешки на брустверах
@@ -1361,7 +1361,7 @@ export class World {
       }
       this.addBox(kx, kz, ky, ky + 1.4, 0.7, 0.9, ks.yaw, 'metal');
       const [sx, sy, sz] = K(0.25, 2.7, 0.6);
-      this.smokers.push({ x: sx, y: sy, z: sz, rate: 0.7, size: 0.4 });
+      this.smokers.push({ x: sx, y: sy, z: sz, rate: 4, thin: true });
       const [tx, tz] = this.L(st, 5.5, 3.5), ty = this.height(tx, tz), ts = { x: tx, z: tz, yaw: hq.yaw - 0.3 }, Q = (lx, lz) => this.L(ts, lx, lz);
       this.sb.box(1.7, 0.06, 0.95, tx, ty + 0.8, tz, C.wood, ts.yaw);
       for (const [a, b] of [[-0.75, -0.4], [0.75, -0.4], [-0.75, 0.4], [0.75, 0.4]]) { const [u, w] = Q(a, b); this.sb.box(0.07, 0.85, 0.07, u, ty + 0.4, w, C.woodDark, ts.yaw); }
