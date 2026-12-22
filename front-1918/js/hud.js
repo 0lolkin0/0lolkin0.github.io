@@ -102,7 +102,8 @@ export class Hud {
     this._at = setTimeout(() => (a.className = ''), sub ? 5200 : 3000);
   }
   suppress(k) { this.suppressK = Math.min(1, this.suppressK + k * 0.6); }
-  flashWhite(k) { this.whiteT = Math.max(this.whiteT, k); }
+  // Близкий взрыв: короткий отсвет, а не белый экран
+  flashWhite(k) { this.whiteT = Math.max(this.whiteT, k * 0.38); }
   showScores(on) {
     const el = $('scores');
     el.hidden = !on;
@@ -134,7 +135,7 @@ export class Hud {
       if (f.t < 0.6) f.el.style.opacity = Math.max(0, f.t / 0.6);
       if (f.t <= 0) { f.el.remove(); this.pops.splice(i, 1); }
     }
-    this.whiteT = Math.max(0, this.whiteT - dt * 0.8);
+    if (this.whiteT > 0) { this.whiteT = this.whiteT < 0.01 ? 0 : this.whiteT * Math.exp(-dt * 7); $('whiteFlash').style.opacity = this.whiteT; }
     this.suppressK = Math.max(0, this.suppressK - dt * 0.7);
     this.slow -= dt;
     if (this.slow <= 0) { this.slow = 0.1; this.updateDom(); }
@@ -220,7 +221,6 @@ export class Hud {
     const sw = document.querySelector('[data-btn="swap"] em');
     if (sw && p.other && sw.textContent !== p.other.short) sw.textContent = p.other.short;
     $('vignette').style.opacity = p.state === 'alive' ? clamp((0.5 - hpk) / 0.5, 0, 0.85) : 0;
-    $('whiteFlash').style.opacity = this.whiteT;
     $('suppress').style.opacity = this.suppressK * 0.8;
   }
   project(x, y, z) {

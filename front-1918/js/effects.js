@@ -3,9 +3,9 @@ import * as THREE from './three.module.min.js';
 import { rand, clamp, TAU } from './util.js';
 import { Particles, PUFF, WISP, FLAME, SPRAY, STREAK, DOT, SCENE_DEPTH, occlude } from './particles.js';
 import { Weather } from './weather.js';
-import { THEMES } from './maps.js';
 
 const TRACER_CAP = 96;
+const smooth = (t) => t * t * (3 - 2 * t);
 class Tracers {
   constructor() {
     this.list = [];
@@ -77,7 +77,7 @@ const COL = (h) => new THREE.Color(h);
 const C = {
   soot: COL(0x35302b), smoke: COL(0x5a544d), smokeL: COL(0x9a958c), dirt: COL(0x4a3a2a), dirtL: COL(0x7a6650),
   snow: COL(0xdfe6ee), snowD: COL(0x8f8a85), dirtP: COL(0x6e5d4a), stone: COL(0x9a958c), wood: COL(0x8a6a48), spark: COL(0xffd890), blood: COL(0x7a1010), flash: COL(0xffe0a0),
-  sand: COL(0xb09a6a), sandD: COL(0xa8814f), sandL: COL(0xd3b07c), sandV: COL(0xe2c79a), heal: COL(0x70ff90), flare: COL(0xff5040), flareCore: COL(0xffffff), dust: COL(0xa49a88),
+  sand: COL(0xb09a6a), sandD: COL(0xa8814f), sandL: COL(0xd3b07c), sandV: COL(0xe2c79a), heal: COL(0x70ff90), flare: COL(0xff5040), flareCore: COL(0xffffff), star: COL(0xffeccc), dust: COL(0xa49a88),
   gas: COL(0xa6a75a), gas2: COL(0x8f9650), smokeW: COL(0xc9cac6), smokeW2: COL(0xaeb0ac),
 };
 
@@ -152,7 +152,8 @@ class Debris {
 }
 
 export class Effects {
-  constructor(scene, quality, weather, theme) {
+  // T — свет карты в это время суток
+  constructor(scene, quality, theme, T) {
     this.scene = scene;
     this.q = quality;
     const winter = theme === 'winter', sandy = theme === 'desert';
@@ -160,7 +161,7 @@ export class Effects {
     this.G = winter ? { dirt: C.snowD, light: C.snow, dust: C.snow, puff: C.snow, clod: 0x4a4038, soft: 1 } : sandy ? { dirt: C.sandD, light: C.sandL, dust: C.sandL, puff: C.sandL, clod: 0x9a784c } : { dirt: C.dirt, light: C.dirtL, dust: C.dust, puff: C.dirtP, clod: 0x4b3a2a };
     this.veil = 0; this.veilT = 0;
     this.k = quality >= 2 ? 1 : 0.6; // на слабых устройствах частиц меньше
-    const T = THEMES[theme] || THEMES.autumn;
+    this.night = T.time === 'night'; this.starMax = 520 * (T.star ?? 1);
     this.fx = new Particles(quality >= 2 ? 3200 : 1700, T, quality >= 2);
     scene.add(this.fx.mesh);
     this.tracers = new Tracers();
@@ -173,10 +174,62 @@ export class Effects {
     const caseGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 7);
     this.brass = new Debris(scene, caseGeo, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.85 }), 60);
     this.world = null;
-    this.weather = weather ? new Weather(weather, quality, T) : null;
+    this.weather = T.weather ? new Weather(T.weather, quality, T) : null;
     if (this.weather) scene.add(this.weather.obj);
-    this.emitters = [];
-    this.flares = [];
+    this.emitters = []; this.fires = [];
+    // Ночной свет: ближний костёр и осветительная ракета. Источники постоянные — иначе шейдеры пересобирались бы в бою
+    this.star = null; this.starT = rand(4, 9); this.starK = 0; this.onStar = null;
+    if (this.night) {
+      this.starL = new THREE.PointLight(0xfff0d2, 0, 190, 1.5); scene.add(this.starL);
+      if (quality >= 1) { this.fireL = new THREE.PointLight(0xff8a3c, 0, 34, 1.6); scene.add(this.fireL); this.fireAt = null; this.fireK = 0; }
+    }
+  }
+  // Костры у точек: ночью горят и освещают всё вокруг, днём чуть дымят
+  burn(dt, cam) {
+    let best = null, bd = 80 * 80;
+    for (const f of this.fires) {
+      const dx = f.x - cam.x, dz = f.z - cam.z, d2 = dx * dx + dz * dz;
+      if (d2 > 160 * 160) continue;
+      if (d2 < bd) { bd = d2; best = f; }
+      f.acc = (f.acc || 0) + dt * (this.night ? (d2 < 3600 ? 15 : 7) : 0.6);
+      while (f.acc > 1) { f.acc -= 1; if (this.night) this.fire(f.x, f.y + 0.3, f.z, 0.5, false); else this.smokePuff(f.x, f.y + 0.5, f.z, 0.3); }
+    }
+    const L = this.fireL;
+    if (!L) return;
+    // К другому костру свет переходит через темноту, а не прыжком
+    if (best !== this.fireAt) { this.fireK = Math.max(0, this.fireK - dt * 3); if (this.fireK === 0) this.fireAt = best; } else this.fireK = Math.min(1, this.fireK + dt * 3);
+    const f = this.fireAt;
+    if (!f) { L.intensity = 0; return; }
+    const t = (this.burnT = (this.burnT || 0) + dt);
+    L.position.set(f.x + Math.sin(t * 9) * 0.06, f.y + 1.05 + Math.sin(t * 13) * 0.05, f.z);
+    L.intensity = 17 * this.fireK * (0.86 + 0.09 * Math.sin(t * 11.3) + 0.07 * Math.sin(t * 23.7 + 1.3));
+  }
+  // Осветительная ракета: взлетает над полем, раскрывает парашют и долго опускается, заливая землю белым светом
+  starShell(dt, cam) {
+    const L = this.starL, F = this.fx, S = this.star;
+    if (!S) {
+      L.intensity = 0; this.starK = 0;
+      if ((this.starT -= dt) > 0 || !this.world) return;
+      const a = Math.random() * TAU, r = rand(18, 75), x = Math.max(-115, Math.min(115, cam.x * 0.8 + Math.cos(a) * r)), z = Math.max(-115, Math.min(115, cam.z * 0.8 + Math.sin(a) * r)), y = this.world.height(x, z);
+      this.star = { x: x - 14, y: y + 1, z: z - 6, top: y + rand(46, 58), t: 0, life: rand(20, 27), open: false };
+      if (this.onStar) this.onStar(x, y, z);
+      return;
+    }
+    S.t += dt;
+    if (!S.open) {
+      S.y += dt * 44; S.x += dt * 11; S.z += dt * 4.7;
+      F.spawn(DOT, S.x, S.y, S.z, 0, -4, 0, 0.7, 0, 0.35, C.star, 0.9, 0, 0, -1, 1, 0.5);
+      if (S.y >= S.top) { S.open = true; S.t = 0; F.spawn(DOT, S.x, S.y, S.z, 0, 0, 0, 9, 0.6, 0.18, C.star, 1, 0, 0, -1); }
+      return;
+    }
+    const k = smooth(Math.min(1, S.t / 0.5)) * smooth(Math.min(1, (S.life - S.t) / 3)) * (0.93 + 0.07 * Math.sin(S.t * 31) * Math.sin(S.t * 17));
+    S.y -= dt * 1.5; S.x += F.wind.x * dt; S.z += F.wind.y * dt;
+    L.position.set(S.x, S.y, S.z); L.intensity = this.starMax * k; this.starK = k;
+    F.spawn(DOT, S.x, S.y, S.z, 0, 0, 0, 3.4, 0, 0.06, C.star, 0.5 * k, 0, 0, -1);
+    F.spawn(DOT, S.x, S.y, S.z, 0, 0, 0, 0.9, 0, 0.06, C.flareCore, k, 0, 0, -1);
+    S.puff = (S.puff || 0) + dt * 5;
+    if (S.puff > 1) { S.puff = 0; F.spawn(PUFF, S.x, S.y + 0.6, S.z, rand(-0.2, 0.2), 0.8, rand(-0.2, 0.2), 0.7, 2.4, 3.4, C.star, 0.5, 0, 0.2); }
+    if (S.t >= S.life || S.y < S.top - 42) { this.star = null; this.starT = rand(8, 20); }
   }
   // Куда рисовать частицы, трассеры и осадки: с пост-обработкой — отдельным слоем поверх тумана, иначе прямо в сцену
   attach(post, cam) {
@@ -324,10 +377,10 @@ export class Effects {
   smokePuff(x, y, z, s = 1, dark = false) {
     this.fx.spawn(PUFF, x + rand(-0.4, 0.4) * s, y, z + rand(-0.4, 0.4) * s, rand(-0.3, 0.3), rand(1, 2), rand(-0.3, 0.3), rand(0.9, 1.6) * s, 2, rand(3, 5.5), dark ? C.soot : C.smokeL, dark ? 0.6 : 0.42, -0.15, 0.3);
   }
-  fire(x, y, z, s = 1) {
+  fire(x, y, z, s = 1, smoke = true) {
     const F = this.fx, hot = Math.random();
     F.spawn(FLAME, x + rand(-0.45, 0.45) * s, y, z + rand(-0.45, 0.45) * s, rand(-0.3, 0.3), rand(1.3, 2.8), rand(-0.3, 0.3), rand(0.7, 1.35) * s, 0.5, rand(0.4, 0.75), C.soot, 0.95, -1, 0.5, 0.95 + hot * 0.4, 0.75);
-    if (hot < 0.25) F.spawn(PUFF, x, y + 0.7 * s, z, rand(-0.3, 0.3), rand(1.4, 2.4), rand(-0.3, 0.3), rand(0.6, 1) * s, 2.2, rand(1.6, 2.8), C.soot, 0.5, -0.2, 0.4, 0.5, 5);
+    if (hot < 0.25 && smoke) F.spawn(PUFF, x, y + 0.7 * s, z, rand(-0.3, 0.3), rand(1.4, 2.4), rand(-0.3, 0.3), rand(0.6, 1) * s, 2.2, rand(1.6, 2.8), C.soot, 0.5, -0.2, 0.4, 0.5, 5);
     else if (hot > 0.8) F.spawn(DOT, x + rand(-0.4, 0.4) * s, y + 0.4, z + rand(-0.4, 0.4) * s, rand(-0.8, 0.8), rand(1.8, 3.6), rand(-0.8, 0.8), 0.07, 0, rand(0.6, 1.3), C.spark, 1, -0.6, 0.4, -1);
   }
   // Струя огнемёта: языки пламени летят вдоль линии огня, раздуваются и поднимаются, на излёте — чёрный дым
@@ -401,6 +454,8 @@ export class Effects {
       } else L.l.intensity = 0;
     }
     if (this.weather) this.weather.update(dt);
+    if (this.fires.length) this.burn(dt, cam);
+    if (this.starL) this.starShell(dt, cam);
     // Песчаная буря: по ветру несутся полупрозрачные полотнища пыли
     if (this.veil > 0.02 && this.world) {
       this.veilT -= dt * (0.35 + this.veil);

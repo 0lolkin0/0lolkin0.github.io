@@ -491,7 +491,7 @@ void main() {
 }`;
 const SKY_FS = `
 uniform vec3 uTop; uniform vec3 uHorizon; uniform vec3 uGround; uniform vec3 uSunDir; uniform vec3 uSun;
-uniform vec3 uCloudLight; uniform vec3 uCloudDark; uniform float uTime; uniform float uCover;
+uniform vec3 uCloudLight; uniform vec3 uCloudDark; uniform float uTime; uniform float uCover; uniform float uGlow;
 varying vec3 vDir;
 float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vnoise(vec2 p) {
@@ -509,7 +509,17 @@ void main() {
   vec3 col = mix(uHorizon, uTop, pow(smoothstep(-0.02, 0.65, h), 0.75));
   col = mix(col, uGround, smoothstep(0.0, -0.2, h));
   float s = max(dot(d, normalize(uSunDir)), 0.0);
-  col += uSun * (pow(s, 900.0) * 6.0 + pow(s, 40.0) * 0.18 + pow(s, 6.0) * 0.08);
+  #ifdef NIGHT
+    // Звёзды мерцают и тонут в дымке у горизонта; у луны — тёмные моря и ореол
+    vec3 a = abs(d); vec2 sp = a.y > max(a.x, a.z) ? d.xz / a.y : a.x > a.z ? d.yz / a.x + 7.0 : d.xy / a.z + 19.0;
+    vec2 sc = floor(sp * 64.0), so = fract(sp * 64.0) - 0.5 - (vec2(h21(sc + 3.1), h21(sc + 8.7)) - 0.5) * 0.6; float sr = (h21(sc) - 0.93) / 0.07;
+    if (sr > 0.0) col += mix(vec3(0.75, 0.86, 1.0), vec3(1.0, 0.88, 0.72), h21(sc + 5.3)) * smoothstep(0.15, 0.03, length(so)) * (0.1 + 0.9 * pow(sr, 5.0)) * (0.8 + 0.2 * sin(uTime * (2.0 + sr * 4.0) + sr * 900.0)) * smoothstep(0.03, 0.35, h);
+    vec3 mn = normalize(uSunDir), mx = normalize(vec3(mn.z, 0.0, -mn.x)); vec2 mq = vec2(dot(d, mx), dot(d, cross(mn, mx))) / 0.023;
+    col += uSun * (pow(s, 1400.0) * 0.4 + pow(s, 90.0) * 0.14 + pow(s, 9.0) * 0.05);
+    if (s > 0.5) col = mix(col, vec3(1.1, 1.08, 0.98) * (1.0 - 0.42 * smoothstep(0.42, 0.72, vnoise(mq * 1.9 + 4.0) * 0.7 + vnoise(mq * 4.6) * 0.3)), smoothstep(1.0, 0.94, length(mq)));
+  #else
+    col += uSun * (pow(s, 900.0) * 6.0 + (pow(s, 40.0) * 0.18 + pow(s, 6.0) * 0.08) * uGlow);
+  #endif
   if (h > -0.01) {
     vec2 p = d.xz / (h + 0.18) * 0.9 + vec2(uTime * 0.006, uTime * 0.0025);
     float n = fbm(p * 1.4);
@@ -529,9 +539,9 @@ export function makeSky(T, quality) {
       uTop: { value: c(T.skyTop) }, uHorizon: { value: c(T.skyHorizon) }, uGround: { value: c(T.fog).multiplyScalar(0.8) },
       uSunDir: { value: new THREE.Vector3(...T.sunDir).normalize() }, uSun: { value: c(T.sun) },
       uCloudLight: { value: c(T.cloudLight || 0xe8e4dc) }, uCloudDark: { value: c(T.cloudDark || 0x8a8a88) },
-      uTime: { value: 0 }, uCover: { value: T.cloudCover ?? 0.45 },
+      uTime: { value: 0 }, uCover: { value: T.cloudCover ?? 0.45 }, uGlow: { value: T.glow ?? 1 },
     },
-    defines: { CLOUD_OCT: QUALITY[quality].clouds },
+    defines: T.time === 'night' ? { CLOUD_OCT: QUALITY[quality].clouds, NIGHT: 1 } : { CLOUD_OCT: QUALITY[quality].clouds },
     vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, fog: false,
   });
   const m = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), mat);

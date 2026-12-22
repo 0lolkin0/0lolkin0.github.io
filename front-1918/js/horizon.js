@@ -275,7 +275,7 @@ export class Horizon {
     g.instanceCount = base.length / 4;
     const w = T.wind ?? 1, U = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTime: { value: 0 }, uLean: { value: new THREE.Vector2(0.34 * w, 0.2 * w) }, uFlash: { value: new Array(FLASHES).fill(0) }, uNoise: { value: null },
-      uDark: { value: C(this.theme === 'desert' ? 0x4d4136 : 0x34332f).lerp(C(T.fog), 0.12) }, uLight: { value: C(T.fog).lerp(C(T.sun), 0.12).multiplyScalar(0.86) },
+      uDark: { value: C(this.theme === 'desert' ? 0x4d4136 : 0x34332f).multiplyScalar(T.lum ?? 1).lerp(C(T.fog), 0.12) }, uLight: { value: C(T.fog).lerp(C(T.sun), 0.12).multiplyScalar(0.86) },
     }]);
     U.uNoise.value = gfx.noise;
     const mt = new THREE.ShaderMaterial({ uniforms: U, vertexShader: SMOKE_VS, fragmentShader: SMOKE_FS, fog: true, transparent: true, depthWrite: false, premultipliedAlpha: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });

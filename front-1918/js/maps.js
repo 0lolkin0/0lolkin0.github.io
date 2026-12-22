@@ -42,6 +42,41 @@ export const THEMES = {
   },
 };
 
+// Время суток: поверх темы карты меняется только свет — солнце или луна, небо, дымка и цвет кадра. Земля, дома и погода
+// остаются своими. lum — яркость того, что светом сцены не освещается (дым, снег в воздухе), glow — зарево вокруг солнца,
+// air — сила его лучей в дымке, view — насколько далеко видят бойцы
+const DUSK = {
+  time: 'dusk', lum: 0.85, view: 0.95, glow: 2, air: 1.1,
+  skyTop: 0x4f6390, skyHorizon: 0xf0a468, fog: 0xc2967a, cloudLight: 0xffb684, cloudDark: 0x6b5e70, cloudCover: 0.45,
+  sun: 0xff9a50, sunIntensity: 2.7, hemiSky: 0xa2aac8, hemiGround: 0x5c4638, hemiIntensity: 0.95,
+};
+const NIGHT = {
+  time: 'night', lum: 0.26, fire: 0.5, view: 0.72, glow: 0.3, air: 0.2,
+  skyTop: 0x0c1730, skyHorizon: 0x2a3c5a, fog: 0x1e2b41, cloudLight: 0x44546f, cloudDark: 0x121925, cloudCover: 0.5,
+  sun: 0xa9c1ee, sunIntensity: 1.05, hemiSky: 0x6c8cc4, hemiGround: 0x232c3a, hemiIntensity: 1.5, star: 1,
+};
+const TIMES = {
+  dusk: {
+    autumn: { ...DUSK, sunDir: [-0.86, 0.27, -0.43], grade: { exp: 1.18, con: 0.32, sat: 1.12, low: [-0.004, -0.002, 0.022], high: [0.028, 0.006, -0.018] } },
+    winter: { ...DUSK, sunDir: [0.84, 0.25, -0.48], skyTop: 0x5b70a0, skyHorizon: 0xf2b490, fog: 0xc3a4a6, sun: 0xffa468, sunIntensity: 2.3, hemiSky: 0xa9b6dc, hemiGround: 0x8a8798, hemiIntensity: 0.8,
+      grade: { exp: 0.92, con: 0.4, sat: 1.1, low: [-0.006, -0.002, 0.03], high: [0.026, 0.006, -0.012] } },
+    forest: { ...DUSK, sunDir: [0.8, 0.25, 0.52], skyTop: 0x4b5a86, skyHorizon: 0xe78e60, fog: 0xa58273, sun: 0xff8846, cloudCover: 0.48,
+      grade: { exp: 1.24, con: 0.32, sat: 1.08, low: [-0.004, 0, 0.022], high: [0.026, 0.004, -0.016] } },
+    desert: { ...DUSK, sunDir: [-0.82, 0.25, -0.5], skyTop: 0x495e98, skyHorizon: 0xf3a05f, fog: 0xd29a6c, sun: 0xff9248, sunIntensity: 3, cloudLight: 0xffbe8c, cloudDark: 0x8a6f78, cloudCover: 0.58,
+      grade: { exp: 1.05, con: 0.32, sat: 1.06, low: [-0.002, -0.002, 0.024], high: [0.024, 0.004, -0.014] } },
+  },
+  night: {
+    autumn: { ...NIGHT, sunDir: [0.5, 0.6, -0.58], cloudCover: 0.42, grade: { night: 0.8, exp: 2, con: 0.22, sat: 1, low: [-0.004, 0.002, 0.02], high: [0.004, 0.002, 0] } },
+    winter: { ...NIGHT, sunDir: [-0.5, 0.52, -0.64], fog: 0x2c3b54, skyHorizon: 0x34486a, sunIntensity: 0.8, hemiSky: 0x5f7db0, hemiGround: 0x323b4c, hemiIntensity: 0.8, cloudCover: 0.56, star: 0.7,
+      grade: { night: 0.7, exp: 1.35, con: 0.32, sat: 1, low: [-0.006, 0.002, 0.026], high: [0.002, 0.002, 0] } },
+    forest: { ...NIGHT, sunDir: [0.55, 0.62, 0.5], fog: 0x1d2c36, skyHorizon: 0x2a4152, sunIntensity: 1.25, grade: { night: 0.85, exp: 2.1, con: 0.22, sat: 0.95, low: [-0.004, 0.003, 0.018], high: [0.004, 0.002, 0] } },
+    desert: { ...NIGHT, sunDir: [-0.45, 0.66, -0.56], skyTop: 0x0a1535, skyHorizon: 0x33425f, fog: 0x2b3448, cloudCover: 0.74, star: 0.65, grade: { night: 0.7, exp: 1.6, con: 0.28, sat: 1, low: [-0.004, 0.002, 0.022], high: [0.004, 0.002, 0] } },
+  },
+};
+export const isTime = (t) => t === 'day' || !!TIMES[t];
+export const themeAt = (theme, time) => ({ ...THEMES[theme], ...(TIMES[time] && TIMES[time][theme]) });
+export const timeName = (theme, time) => ({ dusk: 'закат', night: 'ночь' })[time] || ({ forest: 'рассвет', winter: 'ясное утро', desert: 'полдень' })[theme] || 'день';
+
 // Зигзаг окопа поперёк карты
 function zigzag(z, x0, x1, step, amp, phase = 0) {
   const pts = [];
@@ -245,7 +280,7 @@ export const MAPS = {
   },
 
   forest: {
-    id: 'forest', name: 'Туманный лес', theme: 'forest', place: 'Приграничье, рассвет, сентябрь 1918',
+    id: 'forest', name: 'Туманный лес', theme: 'forest', place: 'Приграничье, сентябрь 1918',
     desc: 'Рассвет в старом лесу: охотничий дом, лагерь, вышка на перекрёстке и укреплённая высота в центре.',
     sectors: [['A'], ['B'], ['C'], ['D', 'E']], // в лесу бьются накоротке: две точки разом атакующим не удержать
     noiseAmp: 3.6, mud: 0.35,

@@ -1,7 +1,7 @@
 // Главный модуль: меню, подготовка матча, игровой цикл, режимы «Захват» и «Схватка», камера и экраны
 import * as THREE from './three.module.min.js';
 import { World, PLAY, HALF } from './world.js';
-import { MAPS, MAP_LIST, THEMES } from './maps.js';
+import { MAPS, MAP_LIST, themeAt, timeName, isTime } from './maps.js';
 import { Effects } from './effects.js';
 import { GameAudio } from './audio.js';
 import { Soldier } from './soldier.js';
@@ -142,7 +142,7 @@ class Game {
   postEnv() {
     const T = this.world.theme;
     return {
-      sunDir: this.sunDir.clone(), sunCol: new THREE.Color(T.sun), fogCol: new THREE.Color(T.fog),
+      sunDir: this.sunDir.clone(), sunCol: new THREE.Color(T.sun).multiplyScalar(T.air ?? 1), fogCol: new THREE.Color(T.fog),
       skyTop: new THREE.Color(T.skyTop), skyHor: new THREE.Color(T.skyHorizon),
       wet: T.weather === 'rain' ? 1 : 0, rain: T.weather === 'rain', grade: T.grade, fogDensity: T.fogDensity ?? (T.weather === 'snow' ? 0.006 : 0.0045),
     };
@@ -200,7 +200,7 @@ class Game {
     }
     if (this.post) this.post.setWeather(fogMul, 1 - 0.7 * s, 1);
     // В тумане и ливне боты замечают врага с меньшего расстояния
-    this.viewK = 1 - (sand ? 0.55 : 0.42) * s;
+    this.viewW = this.viewK = (1 - (sand ? 0.55 : 0.42) * s) * (T.view ?? 1);
   }
   // Объекты без нормалей в G-буфере (небо, частицы, трава, листва с прозрачными краями) — на отдельный слой
   markLayers() {
@@ -224,7 +224,7 @@ class Game {
     const S = SHADOW_LEVELS[o.shadows] || null;
     this.shadowCfg = S;
     const tone = TONE[o.tone] || TONE.aces;
-    this.renderer.toneMapping = tone.map;
+    this.renderer.toneMapping = this.effects && this.effects.night && !needsPost(o) ? THREE.CustomToneMapping : tone.map;
     this.renderer.toneMappingExposure = tone.exp * (this.world?.theme.grade?.exp ?? 1);
     this.applyPixelRatio();
     this.renderer.shadowMap.enabled = !!S;
@@ -298,17 +298,25 @@ class Game {
   }
 
   // ---------- Мир ----------
+  // Время суток для карты: выбранное в меню или случайное. Случайное держится, пока карта не сыграна
+  timeFor(def) {
+    const want = params.get('time') || (AUTOPLAY ? 'day' : this.settings.time), r = Math.random();
+    if (isTime(want)) return want;
+    if (!this.roll || this.roll.def !== def) this.roll = { def, time: r < 0.45 ? 'day' : r < 0.75 ? 'dusk' : 'night' };
+    return this.roll.time;
+  }
   prepareWorld(def) {
+    const time = this.timeFor(def);
     // Карту, побывавшую в бою (воронки, руины, поваленные деревья), строим заново
-    if (this.world && this.world.def === def && !this.worldUsed) return;
+    if (this.world && this.world.def === def && this.world.time === time && !this.worldUsed) return;
     this.worldUsed = false;
     this.freeWorld();
     this.wx = null;
     const scene = (this.scene = new THREE.Scene());
-    const T = THEMES[def.theme];
+    const T = themeAt(def.theme, time);
     dressTeams(def.theme);
     this.gfx.setTheme(def.theme, T);
-    this.world = new World(def, this.quality, this.gfx);
+    this.world = new World(def, this.quality, this.gfx, time);
     scene.add(this.world.group);
     scene.fog = new THREE.Fog(T.fog, T.fogNear, T.fogFar);
     scene.background = new THREE.Color(T.fog);
@@ -332,13 +340,13 @@ class Game {
     pm.dispose();
     scene.environment = this.envRT.texture;
     this.viewmodel.setEnv(this.world, this.envRT.texture);
-    this.effects = new Effects(scene, this.quality, T.weather, def.theme);
-    this.effects.world = this.world;
+    this.effects = new Effects(scene, this.quality, def.theme, T);
+    this.effects.world = this.world; this.effects.fires = this.world.fires;
+    this.effects.onStar = (x, y, z) => this.audio.throwSnd && this.audio.pop(x, y + 20, z);
     if (this.effects.weather) this.effects.weather.setWorld(this.world, this.gfx);
     this.gfx.wind.value = T.wind ?? (T.weather === 'rain' ? 1.25 : 1);
     // Разрушения: обломки, пыль и звук; штабель снарядов детонирует с задержкой
     this.booms = [];
-    this.world.onCrater = (x, z, r) => { if (this.effects.weather) this.effects.weather.touch(x, z, r + 1); };
     this.world.onDestroy = (pc, fx, fz) => {
       if (this.effects.weather) this.effects.weather.touch(pc.x, pc.z, pc.rad + 1);
       this.effects.shatter(pc, fx, fz);
@@ -354,6 +362,7 @@ class Game {
     this.world.onCrater = (x, z, R, deform) => {
       if (this.grass) this.grass.invalidate(x, z, R);
       if (this.litter) this.litter.invalidate(x, z, R);
+      if (this.effects.weather) this.effects.weather.touch(x, z, R + 1);
       if (!deform) return;
       // Тела и ящики не висят над новой воронкой
       for (const s of this.soldiers) if (s.state !== 'alive' && (s.pos.x - x) ** 2 + (s.pos.z - z) ** 2 < R * R) s.onGround = false;
@@ -362,7 +371,7 @@ class Game {
       }
     };
     this.effects.brass.onBounce = (x, y, z) => { const c = this.camera.position; if ((c.x - x) ** 2 + (c.z - z) ** 2 < 25) this.audio.casing(); };
-    for (const sm of this.world.smokers) this.effects.emitters.push({ ...sm, size: 1 });
+    for (const sm of this.world.smokers) this.effects.emitters.push({ size: 1, ...sm });
     this.soldierR = new SoldierRenderer(scene, 20, this.gfx);
     this.horseR = new HorseRenderer(scene, 6, this.gfx);
     this.flagObjs = this.world.def.flags.map((f, i) => this.makeFlag(f, this.world.flagPoles[i]));
@@ -467,15 +476,17 @@ class Game {
   showLoading(def, mode) {
     const el = $('loadScr');
     $('loadName').textContent = def.name;
-    $('loadMode').textContent = MODE_NAMES[mode] + (def.place ? ' · ' + def.place : '');
+    const time = this.timeFor(def);
+    $('loadMode').textContent = [MODE_NAMES[mode], def.place, timeName(def.theme, time)].filter(Boolean).join(' · ');
     $('loadDesc').textContent = def.desc;
     $('loadTip').textContent = pick(this.touch ? TIPS.filter((t) => !t.pc) : TIPS).text;
-    el.dataset.theme = def.theme;
+    el.dataset.theme = def.theme; el.dataset.time = time;
     el.hidden = false;
   }
   beginMatch(def) {
     const st = this.settings;
     this.worldUsed = true;
+    this.roll = null; // к следующему бою время суток выпадет заново
     this.clearMatch();
     this.diff = DIFFICULTY[st.difficulty] || DIFFICULTY[1];
     this.playerAggro = [1.25, 1.12, 1.0][st.difficulty] || 1;
@@ -575,7 +586,7 @@ class Game {
     }
     this.vehicles = []; this.tanks = []; this.horses = []; this.aircraft = [];
     for (const pl of this.planes) pl.mesh.visible = true;
-    this.effects.emitters = this.world.smokers.map((sm) => ({ ...sm, size: 1 }));
+    this.effects.emitters = this.world.smokers.map((sm) => ({ size: 1, ...sm }));
     this.audio.engine(0);
   }
   goFullscreen() {
@@ -1468,6 +1479,7 @@ class Game {
       this.respawnBots(dt);
       this.director(dt);
       this.updateWeather(dt);
+      if (this.effects.night) this.viewK = this.viewW * (1 + 0.3 * this.effects.starK); // под осветительной ракетой видно дальше
     }
     this.world.update(dt);
     // Смерть игрока → экран развёртывания
@@ -1904,7 +1916,7 @@ class Game {
   render(fp) {
     const r = this.renderer;
     if (this.state === 'menu' || this.state === 'pause') this.updateView();
-    if (fp) this.viewmodel.light(this.camera, this.sunDir, this.world, 1 / 60, this.sun.intensity / (this.world.theme.sunIntensity || 1));
+    if (fp) this.viewmodel.light(this.camera, this.sunDir, this.world, 1 / 60, this.sun.intensity / (this.world.theme.sunIntensity || 1) + this.effects.starK * 1.5);
     this.world.cull(this.view, TREE_NEAR[this.g().detail]);
     this.gfx.tick(performance.now() / 1000, this.wx ? smoothstep(0.15, 1, this.wx.k) : 0);
     const now = performance.now() / 1000;
@@ -1986,13 +1998,15 @@ class Game {
           this.audio.init(); this.audio.ui();
           st[key] = val;
           this.persist();
-          if (key === 'map') { clearTimeout(this.mapT0); this.mapT0 = setTimeout(() => { if (this.state === 'menu' && !this.starting) { this.prepareWorld(MAPS[this.settings.map]); this.warmUp(); } }, 60); }
+          if (key === 'map' || key === 'time') { clearTimeout(this.mapT0); this.mapT0 = setTimeout(() => { if (this.state === 'menu' && !this.starting) { this.prepareWorld(MAPS[this.settings.map]); this.warmUp(); } }, 60); }
           this.renderMenu();
         };
         box.appendChild(b);
       }
     };
     seg('optMap', MAP_LIST.map((m) => [m.id, m.name]), 'map');
+    const dayName = timeName(MAPS[st.map].theme, 'day');
+    seg('optTime', [['random', 'Случайно'], ['day', dayName[0].toUpperCase() + dayName.slice(1)], ['dusk', 'Закат'], ['night', 'Ночь']], 'time');
     seg('optMode', Object.entries(MODE_NAMES), 'mode');
     seg('optRole', [['att', 'Атака'], ['def', 'Оборона']], 'role');
     $('optRole').parentElement.hidden = st.mode !== 'assault';

@@ -226,6 +226,7 @@ export class Particles {
     // Свет карты: сторона к солнцу тёплая, тень — цвета неба
     const sun = new THREE.Color(theme.sun), sky = new THREE.Color(theme.hemiSky), W = new THREE.Color(0xffffff);
     U.uSun.value.set(...theme.sunDir).normalize();
+    this.lum = theme.lum ?? 1; U.uFire.value *= theme.fire ?? 1; // ночью выдержка длиннее, и пламя выгорало бы в белое
     this.lit = W.clone().lerp(sun, 0.7).multiplyScalar(1.5); this.shade = W.clone().lerp(sky, 0.8).multiplyScalar(0.56);
     this.sunlight(1);
   }
@@ -233,6 +234,7 @@ export class Particles {
   sunlight(k) {
     const U = this.mat.uniforms, L = this.lit, S = this.shade;
     U.uLit.value.set(lerp(0.95, L.r, k), lerp(0.95, L.g, k), lerp(0.95, L.b, k)); U.uShade.value.set(lerp(0.72, S.r, k), lerp(0.72, S.g, k), lerp(0.74, S.b, k));
+    U.uLit.value.multiplyScalar(this.lum); U.uShade.value.multiplyScalar(this.lum);
   }
   // Мягкие края у земли и стен: нужна глубина сцены, она есть только в режимах с пост-обработкой
   soft(on, cam) {

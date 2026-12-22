@@ -1,7 +1,7 @@
 // Мир: рельеф (сетка высот 1 м), окопы, воронки, постройки, коллайдеры, лучи, навигационная сетка и миникарта
 import * as THREE from './three.module.min.js';
 import { GeoBuilder, Noise2D, rng, clamp, smoothstep, lerp, segDist, TAU } from './util.js';
-import { THEMES } from './maps.js';
+import { themeAt } from './maps.js';
 import { limb, lathe } from './models.js';
 import { LodField, splitGeometry, partGeometry } from './lod.js';
 import { rimHeight, Horizon } from './horizon.js';
@@ -83,10 +83,10 @@ function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h =
 const lin2srgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
 
 export class World {
-  constructor(def, quality = 1, gfx = null) {
-    this.def = def;
+  constructor(def, quality = 1, gfx = null, time = 'day') {
+    this.def = def; this.time = time;
     this.gfx = gfx;
-    this.theme = THEMES[def.theme];
+    this.theme = themeAt(def.theme, time);
     this.quality = quality;
     const seed = hashStr(def.id);
     this.rand = rng(seed);
@@ -99,6 +99,7 @@ export class World {
     this.craters = [];
     this.wireSegs = [];
     this.smokers = [];
+    this.fires = [];
     this.windmills = [];
     this.trees = [];
     this.puddles = [];
@@ -124,6 +125,7 @@ export class World {
     this.buildTrees();
     this.buildRocks();
     this.buildForestProps();
+    this.buildCampfires();
     this.buildMeshes();
     this.buildNav();
     this.buildMinimap();
@@ -1359,7 +1361,7 @@ export class World {
       }
       this.addBox(kx, kz, ky, ky + 1.4, 0.7, 0.9, ks.yaw, 'metal');
       const [sx, sy, sz] = K(0.25, 2.7, 0.6);
-      this.smokers.push({ x: sx, y: sy, z: sz });
+      this.smokers.push({ x: sx, y: sy, z: sz, rate: 0.7, size: 0.4 });
       const [tx, tz] = this.L(st, 5.5, 3.5), ty = this.height(tx, tz), ts = { x: tx, z: tz, yaw: hq.yaw - 0.3 }, Q = (lx, lz) => this.L(ts, lx, lz);
       this.sb.box(1.7, 0.06, 0.95, tx, ty + 0.8, tz, C.wood, ts.yaw);
       for (const [a, b] of [[-0.75, -0.4], [0.75, -0.4], [-0.75, 0.4], [0.75, 0.4]]) { const [u, w] = Q(a, b); this.sb.box(0.07, 0.85, 0.07, u, ty + 0.4, w, C.woodDark, ts.yaw); }
@@ -1386,6 +1388,24 @@ export class World {
       this.sb.cyl(0.08, 0.1, 11, 6, px, y + 5.5, pz, 0x8a8172);
       this.hqBanners.push({ x: px, y: y + 9.6, z: pz, team });
     });
+  }
+  // Костёр у каждой точки: кольцо камней и сложенные шалашом поленья. Днём дымит, ночью горит
+  buildCampfires() {
+    const r = rng(this.noise.seed + 31), char = 0x2a2420;
+    for (const f of this.def.flags) for (let k = 0; k < 40; k++) {
+      const a = r() * Math.PI * 2, R = r.range(4.5, f.r * 0.8), x = f.x + Math.cos(a) * R, z = f.z + Math.sin(a) * R, y = this.height(x, z);
+      if (this.blockedAt(x, z, y, k < 28 ? 2.8 : 1.8) || this.groundAt(x, z, 60) > y + 0.1 || [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].some(([u, v]) => Math.abs(this.height(x + u, z + v) - y) > 0.22)) continue;
+      for (let i = 0; i < 9; i++) {
+        const b = (i / 9) * Math.PI * 2 + r() * 0.3, s = r.range(0.13, 0.2), u = x + Math.cos(b) * 0.55, v = z + Math.sin(b) * 0.55;
+        this.sb.box(s * 1.5, s, s * 1.2, u, this.height(u, v) + s * 0.35, v, this.C.stone, b + r(), r() * 0.4, r() * 0.4);
+      }
+      for (let i = 0; i < 5; i++) {
+        const b = (i / 5) * Math.PI * 2 + r() * 0.4, t = 0.62;
+        this.sb.cyl(0.04, 0.055, 0.72, 6, x + Math.sin(b) * 0.17, y + 0.26, z + Math.cos(b) * 0.17, i % 2 ? char : this.C.woodDark, -t, b, 0);
+      }
+      this.fires.push({ x, y, z });
+      break;
+    }
   }
   buildFlagPoles() {
     this.flagPoles = this.def.flags.map((f) => {

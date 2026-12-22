@@ -296,6 +296,8 @@ body.ready #loading { display: none; }
 #loadScr[data-theme="winter"] { --glow: #dfe8f0; --sky: #8293a4; --land: #45505a; }
 #loadScr[data-theme="forest"] { --glow: #f0c27a; --sky: #6d6a48; --land: #2b331f; }
 #loadScr[data-theme="desert"] { --glow: #ffdf9e; --sky: #a98c5c; --land: #5a4427; }
+#loadScr[data-time="dusk"] { --glow: #ff9a55; --sky: #6a5566; --land: #35231f; }
+#loadScr[data-time="night"] { --glow: #8ea6d4; --sky: #1a2540; --land: #0e1420; }
 #loadScr > * { position: relative; z-index: 1; margin: 0; }
 #loadMode { font: 500 14px var(--display); color: var(--brass); text-transform: uppercase; letter-spacing: .14em; }
 #loadName { font: 700 clamp(38px, 8vw, 84px)/0.95 var(--display); text-transform: uppercase; letter-spacing: .01em; }
@@ -426,6 +428,7 @@ body.ready #loading { display: none; }
   </div>
   <div class="right">
     <div class="opt"><span>Карта</span><div class="seg" id="optMap"></div></div>
+    <div class="opt"><span>Время суток</span><div class="seg" id="optTime"></div></div>
     <div class="opt"><span>Режим</span><div class="seg" id="optMode"></div></div>
     <div class="opt"><span>Роль в штурме</span><div class="seg" id="optRole"></div></div>
     <div class="opt"><span>Сторона</span><div class="seg" id="optTeam"></div></div>

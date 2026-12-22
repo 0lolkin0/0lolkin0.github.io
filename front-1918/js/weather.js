@@ -53,7 +53,7 @@ void main() {
   gl_Position = al < 0.003 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv;
 }`;
 const FS = `
-uniform vec3 uColor; varying vec3 vQ; varying float vA; varying float vT;
+uniform vec3 uColor; uniform float uLum; varying vec3 vQ; varying float vA; varying float vT;
 #ifdef OVER
 uniform sampler2D tDepth;
 #endif
@@ -66,7 +66,7 @@ void main() {
   #if KIND == 3
     float s = 1.0 - vQ.y * vQ.y;
     if (abs(vQ.x) > s) discard;
-    c = mix(vec3(0.36, 0.1, 0.02), vec3(0.62, 0.34, 0.05), vT) * (0.6 + 0.4 * abs(vQ.x)) * (vQ.x > 0.0 ? 1.0 : 0.8);
+    c = mix(vec3(0.36, 0.1, 0.02), vec3(0.62, 0.34, 0.05), vT) * (0.6 + 0.4 * abs(vQ.x)) * (vQ.x > 0.0 ? 1.0 : 0.8) * uLum;
   #else
     float y = max(abs(vQ.y) * vQ.z - (vQ.z - 1.0), 0.0);
     // Вытянутая частица тает к концам, иначе вместо росчерка виден брусок
@@ -89,10 +89,11 @@ export class Weather {
     // Хлопья не светятся: их цвет — это свет пасмурного неба
     const col = new THREE.Color(type === 'sand' ? 0xe0bd86 : theme.fog);
     if (type === 'snow') col.lerp(new THREE.Color(0xffffff), 0.55); else if (type === 'rain') col.lerp(new THREE.Color(0xffffff), 0.25);
+    col.multiplyScalar(theme.lum ?? 1);
     const U = (this.U = {
       uBox: { value: new THREE.Vector3(K.box[0], K.box[1], K.box[0]) }, uOff: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() },
       uShape: { value: new THREE.Vector4(K.w[0], K.w[1], K.exp, K.sway) }, uTime: { value: 0 }, uResY: { value: 720 }, uAlpha: { value: K.a }, uLow: { value: 0 },
-      uColor: { value: col }, tRoof: { value: null }, tDepth: SCENE_DEPTH,
+      uColor: { value: col }, uLum: { value: (theme.lum ?? 1) ** 1.5 }, tRoof: { value: null }, tDepth: SCENE_DEPTH,
     });
     this.mat = new THREE.ShaderMaterial({ uniforms: U, vertexShader: VS, fragmentShader: FS, defines: { KIND: K.id }, transparent: true, depthWrite: false, side: THREE.DoubleSide });
     this.obj = new THREE.Mesh(g, this.mat);

@@ -234,7 +234,7 @@ export const NAMES = [
 export const SQUAD_NAMES = ['Альфа', 'Браво', 'Чарли', 'Дельта'];
 
 export const DEFAULT_SETTINGS = {
-  map: 'field', mode: 'conquest', role: 'att', team: 0, bots: 12, difficulty: 1, length: 1,
+  map: 'field', time: 'random', mode: 'conquest', role: 'att', team: 0, bots: 12, difficulty: 1, length: 1,
   sens: 1.0, mouseSens: 1.0, aimAssist: 0.6, quality: 'auto', volume: 0.8, vibration: true, fov: 75, leftFire: true, invertY: false, showFps: false, gfx: null,
 };
 // Названия оружия для ленты убийств
@@ -259,6 +259,7 @@ export const MODE_DESC = {
 };
 // Советы на экране загрузки; pc — только для компьютера
 export const TIPS = [
+  { text: 'Ночью бойцы видят хуже, но под осветительной ракетой заметны все. Пережидайте её в тени или в окопе.' },
   { text: 'Пометьте врага — его увидит весь отряд. За помощь в уничтожении помеченного дают очки.' },
   { text: 'Танк слабее всего сзади: броня кормы пропускает больше урона.' },
   { text: 'Подбитый танк и самолёт чинят изнутри: отъезжайте в укрытие и держите R (на телефоне — кнопку с ключом).' },

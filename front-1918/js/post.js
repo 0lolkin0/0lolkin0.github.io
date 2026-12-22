@@ -40,6 +40,11 @@ export const GRASS_LEVELS = [
   { r: 45, d: 3.4, cap: 40000 },
   { r: 60, d: 4.2, cap: 90000 },
 ];
+// Без пост-обработки ночное зрение считает сам тональный перевод: он есть в шейдере каждого материала
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace('vec3 CustomToneMapping( vec3 color ) { return color; }', `vec3 CustomToneMapping( vec3 color ) {
+  vec3 c = ACESFilmicToneMapping( color ); float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+  return mix( c, l * vec3( 0.5, 0.92, 1.9 ), 0.8 * ( 1.0 - smoothstep( 0.015, 0.22, l ) ) * ( 1.0 - clamp( ( c.r - c.b ) * 8.0, 0.0, 1.0 ) ) );
+}`);
 export const TONE = {
   aces: { map: THREE.ACESFilmicToneMapping, exp: 1.05 },
   agx: { map: THREE.AgXToneMapping, exp: 1.3 },
@@ -250,9 +255,9 @@ const DofShader = {
 const GradeShader = {
   uniforms: () => ({ tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.4 }, uGrain: { value: 0.012 }, uDamage: { value: 0 },
     uCon: { value: 0.3 }, uSat: { value: 1.1 }, uLow: { value: new THREE.Vector3() }, uHigh: { value: new THREE.Vector3() },
-    uSharp: { value: 0.3 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } }),
+    uSharp: { value: 0.3 }, uNight: { value: 0 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } }),
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain, uDamage, uSharp, uCon, uSat; uniform vec2 uTexel; uniform vec3 uLow, uHigh;
+    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain, uDamage, uSharp, uCon, uSat, uNight; uniform vec2 uTexel; uniform vec3 uLow, uHigh;
     varying vec2 vUv;
     void main() {
       vec2 d = vUv - 0.5;
@@ -266,6 +271,8 @@ const GradeShader = {
       // Сочность добавляем только блёклым цветам, контраст — в основном по яркости: иначе жёлтое становится лимонным
       float hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / (hi + 0.02);
       c.rgb = clamp(mix(vec3(l), c.rgb, 1.0 + (uSat - 1.0) * (1.0 - sat) * 2.0 - max(sat - 0.5, 0.0) * 0.22), 0.0, 1.0);
+      // Ночное зрение: в темноте цвета почти не видны и всё уходит в синеву, а у костра и под ракетой краски возвращаются
+      if (uNight > 0.0) c.rgb = mix(c.rgb, l * vec3(0.72, 0.96, 1.36), uNight * (1.0 - smoothstep(0.14, 0.5, l)) * (1.0 - clamp((c.r - c.b) * 3.0, 0.0, 1.0)));
       vec3 cs = c.rgb * c.rgb * (3.0 - 2.0 * c.rgb);
       c.rgb = mix(c.rgb, mix(c.rgb * (l * (3.0 - 2.0 * l)), cs, 0.35), uCon);
       c.rgb += uLow * (1.0 - l) * (1.0 - l) + uHigh * l * l;
@@ -408,7 +415,7 @@ export class Post {
     g.uGrain.value = o.film ? 0.012 : 0.004;
     g.uVignette.value = o.film ? 0.42 : 0.25;
     const gr = env.grade || {};
-    g.uCon.value = gr.con ?? 0.3; g.uSat.value = gr.sat ?? 1.1;
+    g.uCon.value = gr.con ?? 0.3; g.uSat.value = gr.sat ?? 1.1; g.uNight.value = gr.night || 0;
     if (gr.low) g.uLow.value.set(...gr.low);
     if (gr.high) g.uHigh.value.set(...gr.high);
     if (o.aa === 'smaa') this.smaa = add(new SMAAPass(size.x, size.y));
