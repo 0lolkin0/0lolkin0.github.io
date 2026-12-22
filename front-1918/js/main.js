@@ -850,7 +850,7 @@ class Game {
     for (let n = 0; n < 12; n++) for (const a of near) for (const b of near) {
       const dx = b.sx - a.sx, dy = b.sy - a.sy;
       if (a === b || dx < 0 || (dx === 0 && opts.indexOf(b) < opts.indexOf(a)) || dx > 57 || Math.abs(dy) > 34) continue;
-      const push = (57 - dx) / 2, ka = a.kind === 'hq' ? 0 : b.kind === 'hq' ? 2 : 1;
+      const push = (57 - dx) / 2, fix = (o) => o.kind === 'hq' || o.kind === 'air', ka = fix(a) ? 0 : fix(b) ? 2 : 1; // штаб и дирижабль на месте: под кружком дирижабля его значок
       a.sx = clamp(a.sx - push * ka, 28, r.width - 28); b.sx = clamp(b.sx + push * (2 - ka), 28, r.width - 28);
     }
     for (const o of opts) {
