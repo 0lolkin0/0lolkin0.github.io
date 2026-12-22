@@ -58,7 +58,7 @@ const MAT_OPTS = {
 
 // Мешок с песком: подушка с плоскими боками и стянутыми концами
 let BAG = null;
-function bagGeo() {
+export function bagGeo() {
   const rings = [[-1, 0.42], [-0.72, 0.96], [0.72, 0.96], [1, 0.42]], n = 8, pos = [], nor = [], idx = [];
   const sq = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
   for (const [x, k] of rings) for (let i = 0; i < n; i++) {
@@ -410,6 +410,8 @@ export class World {
     }
     return g;
   }
+  // Есть ли над точкой крыша или перекрытие
+  roofed(x, z, y) { return this.groundAt(x, z, 60) - y > 1.55; }
   // Есть ли что-то твёрдое в точке (для проверки точек появления)
   blockedAt(x, z, y, r = 0.5) {
     let hit = false;
@@ -1845,7 +1847,7 @@ export class World {
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.computeVertexNormals();
     g.computeBoundingSphere();
-    const tmat = textured ? this.gfx.terrain(winter ? ['snow', 'slush', 'dirt', 'rock'] : desert ? ['sand', 'clay', 'gravel', 'ochre'] : ['grass', 'mud', 'dirt', 'rock'], { rough: winter ? [0.8, 0.75, 0.9, 0.85] : desert ? [0.94, 0.92, 0.95, 0.9] : [0.95, 0.62, 0.9, 0.85], micro: winter ? [0.1, 0.75, 1, 0.8] : desert ? [0.5, 0.5, 0.9, 0.7] : [0.35, 0.9, 1, 0.8] }) : this.mat();
+    const tmat = textured ? this.gfx.terrain(winter ? ['snow', 'slush', 'dirt', 'rock'] : desert ? ['sand', 'clay', 'gravel', 'ochre'] : ['grass', 'mud', 'dirt', 'rock'], { rough: winter ? [0.8, 0.75, 0.9, 0.85] : desert ? [0.94, 0.92, 0.95, 0.9] : [0.95, 0.62, 0.9, 0.85], micro: winter ? [0.1, 0.75, 1, 0.8] : desert ? [0.5, 0.5, 0.9, 0.7] : [0.35, 0.9, 1, 0.8], under: desert ? [0.2, 0.8, 0, 0] : [0, 0, 1, 0] }) : this.mat();
     // Рельеф режем на квадраты по 75 м: рисуются только те, что в кадре. Рисуем его после построек —
     // закрытые ими пиксели земли (самый дорогой материал) видеокарта пропустит
     this.terrainMesh = { geometry: g };

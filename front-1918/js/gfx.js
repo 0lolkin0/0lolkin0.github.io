@@ -63,6 +63,9 @@ function meanColor(d) {
   for (let i = 0; i < d.length; i += 4 * 13) { r += (d[i] / 255) ** 2.2; g += (d[i + 1] / 255) ** 2.2; b += (d[i + 2] / 255) ** 2.2; n++; }
   return new THREE.Vector3(r / n, g / n, b / n);
 }
+// Карта крыш 300×300 м (её строит погода): накрыта ли точка сверху. Полтора метра запаса — на скаты самих крыш
+const ROOF_PARS = `uniform sampler2D uRoof;
+float roofed(vec3 p) { return max(abs(p.x), abs(p.z)) > 149.0 ? 0.0 : smoothstep(1.55, 2.1, texture2D(uRoof, p.xz / 300.0 + 0.5).r - p.y); }`;
 // ---------- Менеджер ----------
 export class Gfx {
   // tex — детализация текстур: 0 — низкая, 1 — высокая, 2 — ультра (вдвое больше)
@@ -75,6 +78,7 @@ export class Gfx {
     this.time = { value: 0 };
     this.wind = { value: 1 };
     this.cloud = { value: new THREE.Vector3(0, 0, 0.3) };
+    this.roof = { value: null }; // карта высот сверху: что накрыто крышей, то не мокнет и не засыпано снегом
     this.dust = { value: new THREE.Vector4(0.2, 0.16, 0.1, 0.5) };
     this.wet = { value: 0 };
     this.alts = {};
@@ -206,7 +210,7 @@ export class Gfx {
     const U = {
       tpMap: { value: this.detail(kind) }, tpScale: { value: opts.scale ?? 0.5 }, tpStrength: { value: opts.strength ?? 1 }, tpBump: { value: opts.bump ?? 1 },
       tpAlt: this.alt(kind), tpMix: { value: new THREE.Vector2((this.theme === 'winter' && DUST_WINTER[kind]) || (TP_DUST[kind] ?? 0), TP_GRIME[kind] ?? 0).multiplyScalar(opts.strength ?? 1) },
-      uDust: this.dust, uCloud: this.cloud, uNoise: { value: this.noise }, uGrit: { value: this.grit },
+      uDust: this.dust, uCloud: this.cloud, uNoise: { value: this.noise }, uGrit: { value: this.grit }, uRoof: this.roof,
     };
     m.defines = { TP_LOCAL: opts.local ? 1 : 0 };
     m.onBeforeCompile = (sh) => {
@@ -236,6 +240,7 @@ export class Gfx {
           #endif`);
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
+          ${ROOF_PARS}
           uniform sampler2D tpMap; uniform sampler2D uGrit; uniform float tpScale; uniform float tpStrength; uniform float tpBump; uniform vec4 tpAlt; uniform vec2 tpMix; uniform vec4 uDust;
           varying vec3 vTpPos; varying vec3 vTpN;
           #if TP_LOCAL == 1
@@ -287,14 +292,13 @@ export class Gfx {
             }
             // tpMix.x больше единицы — наносы лежат сплошной шапкой, а не пятнами
             tpUp = smoothstep(0.4, 0.8, tpN0.y) * smoothstep(0.36, 0.6, tpNz.r * 0.75 + tpNz.g * 0.35 - (tpv - 0.5) * 0.35 + max(0.0, tpMix.x - 1.0)) * min(tpMix.x, 1.0) * uDust.a;
-            // Ниже цвет ещё умножится на краску постройки, а у снега и песка он свой — делим заранее
-            #if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
-              vec3 tpDu = uDust.rgb / max(vColor.rgb, vec3(0.035));
-            #else
-              vec3 tpDu = uDust.rgb;
-            #endif
-            diffuseColor.rgb = mix(diffuseColor.rgb, tpDu * (0.82 + tpNz.g * 0.36), tpUp);
+            if (tpUp > 0.0) tpUp *= 1.0 - roofed(vTpPos);
             tpG *= 1.0 - tpUp * 0.75;
+          #endif`)
+        // У снега и песка свой цвет: ложатся поверх краски постройки
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          #if TP_HQ == 1 && TP_LOCAL == 0
+            diffuseColor.rgb = mix(diffuseColor.rgb, uDust.rgb * (0.82 + tpNz.g * 0.36), tpUp);
           #endif`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           #if TP_BUMP == 1
@@ -349,6 +353,7 @@ export class Gfx {
       tL0: { value: G.col[0] }, tL1: { value: G.col[1] }, tL2: { value: G.col[2] }, tL3: { value: G.col[3] }, tN01: { value: G.slope[0] }, tN23: { value: G.slope[1] },
       uRough: { value: new THREE.Vector4(...(opts.rough || [0.95, 0.7, 0.9, 0.85])) }, uMicro: { value: new THREE.Vector4(...(opts.micro || [0.5, 0.9, 1, 0.8])) },
       uWet: this.wet, uCloud: this.cloud, uNoise: { value: this.noise }, uGrit: { value: this.grit }, uAvg: { value: G.avg },
+      uRoof: this.roof, uUnder: { value: new THREE.Vector4(...(opts.under || [0, 0, 1, 0])) },
     };
     m.defines = {};
     m.onBeforeCompile = (sh) => {
@@ -359,12 +364,18 @@ export class Gfx {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D tL0; uniform sampler2D tL1; uniform sampler2D tL2; uniform sampler2D tL3; uniform sampler2D tN01; uniform sampler2D tN23; uniform sampler2D uGrit;
-          uniform vec4 uRough; uniform vec4 uMicro; uniform float uWet; uniform vec3 uAvg[4];
+          uniform vec4 uRough; uniform vec4 uMicro; uniform float uWet; uniform vec3 uAvg[4]; uniform vec4 uUnder;
+          ${ROOF_PARS}
           varying vec4 vSplat; varying vec3 vGround; varying vec3 vGN;
           ${CLOUD_PARS}`)
         .replace('#include <map_fragment>', `
           vec3 gp = vGround * 0.21, gX = dFdx(gp), gY = dFdy(gp);
           vec4 sw = vSplat / max(1e-3, dot(vSplat, vec4(1.0)));
+          #if TERRAIN_N == 1
+            // Под крышей ни снега, ни травы: утоптанная земля
+            float gCov = roofed(vGround);
+            sw = mix(sw, uUnder, gCov);
+          #endif
           float gDist = length(vViewPosition), gPeb = 0.0;
           vec4 c0 = vec4(0.0), c1 = vec4(0.0), c2 = vec4(0.0), c3 = vec4(0.0);
           if (sw.x > 0.004) c0 = textureGrad(tL0, gp.xz, gX.xz, gY.xz);
@@ -442,7 +453,7 @@ export class Gfx {
           float tLum = dot(tcol, vec3(0.3, 0.59, 0.11)), gWet = 0.0;
           #if TERRAIN_N == 1
             // После дождя в ямках стоит вода: темнее и блестит
-            gWet = uWet * smoothstep(0.5, 0.26, gH + (gN.a - 0.5) * 0.3) * (1.0 - bw.x * 0.75) * smoothstep(0.86, 0.97, normalize(vGN).y);
+            gWet = uWet * (1.0 - gCov) * smoothstep(0.5, 0.26, gH + (gN.a - 0.5) * 0.3) * (1.0 - bw.x * 0.75) * smoothstep(0.86, 0.97, normalize(vGN).y);
             tcol *= 1.0 - gWet * 0.35; gG *= 1.0 - gWet * 0.7;
           #endif
           diffuseColor.rgb *= tcol;`)
@@ -629,7 +640,7 @@ export class Grass {
       const gw = w.grassAt(x, z);
       if (gw < 0.35 || r() > gw) continue;
       const y = w.height(x, z);
-      if (w.groundAt(x, z, y + 0.3) > y + 0.1) continue;
+      if (w.groundAt(x, z, y + 0.3) > y + 0.1 || w.roofed(x, z, y)) continue;
       // Вид травы: высокая растёт куртинами, цветы — полянами, папоротник — в лесу
       const type = w.coverAt(x, z, r());
       const fern = type === 3 && !this.dry, sc = (0.55 + r() * 0.65) * (fern ? 1.25 : type === 3 ? 1.2 : 1);

@@ -320,7 +320,7 @@ class Game {
     this.viewmodel.setEnv(this.world, this.envRT.texture);
     this.effects = new Effects(scene, this.quality, T.weather, def.theme);
     this.effects.world = this.world;
-    if (this.effects.weather) this.effects.weather.setWorld(this.world);
+    if (this.effects.weather) this.effects.weather.setWorld(this.world, this.gfx);
     this.gfx.wind.value = T.wind ?? (T.weather === 'rain' ? 1.25 : 1);
     // Разрушения: обломки, пыль и звук; штабель снарядов детонирует с задержкой
     this.booms = [];
@@ -370,6 +370,7 @@ class Game {
       if (o.isInstancedMesh) o.dispose();
     });
     if (this.sun && this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    if (this.gfx.roof.value) { this.gfx.roof.value.dispose(); this.gfx.roof.value = null; }
   }
   // Шейдеры собираем заранее и все сразу: видеодрайвер делает это в несколько потоков, а меню и экран загрузки не замирают.
   // Пока не готово, сцену не рисуем — иначе первый кадр ждал бы каждый шейдер по очереди

@@ -153,6 +153,7 @@ export class Litter {
       else if (u < 0.27) { if (v > (forest ? 0.9 : desert ? 0.12 : 0.18 + gr * 0.5)) continue; kind = 2; }
       else { if (v > smoothstep(0.42, 0.72, nz) * (1.1 - gr * 0.6)) continue; kind = u < 0.6 ? 0 : 1; }
       if (w.groundAt(x, z, y + 0.3) > y + 0.06 || w.puddles.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < p.r * p.r)) continue;
+      if ((kind || v > 0.35) && w.roofed(x, z, y)) continue; // в домах — только редкая крошка
       const s = kind === 0 ? 0.05 + sp * sp * sp * 0.26 : kind === 1 ? 0.14 + sp * 0.26 : kind === 2 ? 0.6 + sp * 0.9 : 0.85 + sp * 0.4;
       const gx = clamp((w.height(x + 0.3, z) - w.height(x - 0.3, z)) / 0.6, -1, 1), gz = clamp((w.height(x, z + 0.3) - w.height(x, z - 0.3)) / 0.6, -1, 1);
       M.compose(V.set(x, y - (kind === 0 ? s * 0.12 : 0.004), z), Q.setFromEuler(E.set(0, r() * TAU, 0)), S.set(s, s * (kind ? 1 : 0.8 + r() * 0.5), s));

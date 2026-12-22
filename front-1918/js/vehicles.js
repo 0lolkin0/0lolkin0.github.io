@@ -1,9 +1,9 @@
 // Техника: лёгкий и тяжёлый танки, броневик, зенитка, дирижабль поддержки для отстающей стороны и бипланы для атмосферы
 import * as THREE from './three.module.min.js';
-import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, dirFromYawPitch, raySphere, smoothstep } from './util.js';
+import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, dirFromYawPitch, raySphere, smoothstep, pbr } from './util.js';
 import { TEAMS } from './config.js';
 import { profile, lathe, latheZ, capsule } from './models.js';
-import { PLAY } from './world.js';
+import { PLAY, bagGeo } from './world.js';
 import { planeGeo } from './aircraft.js';
 
 const _push = {};
@@ -11,7 +11,10 @@ const _v = new THREE.Vector3(), _d = new THREE.Vector3();
 
 // Модели танков: боковые профили, выдавленные по ширине, катки, гусеничные траки, заклёпки и навесное
 const M = GeoBuilder.mat;
-const BAG = new THREE.IcosahedronGeometry(1, 1);
+// Дерево и мешковина на технике — не крашеная сталь: свой блеск и свой рисунок
+for (const c of [0x6e5536, 0x6a5236, 0x5d4a33, 0x5a4a36]) pbr(c, 0, 0.84, 2);
+const SACK = 0x8e8468;
+pbr(SACK, 0, 0.97, 4); pbr(0x6b6450, 0, 0.95, 4);
 function rivets(b, n, ax, ay, az, bx, by, bz, r = 0.022) {
   for (let i = 0; i < n; i++) {
     const t = n > 1 ? i / (n - 1) : 0.5;
@@ -290,10 +293,11 @@ function gunGeos() {
 // Станковый пулемёт: кольцо мешков с песком, тренога, щиток и пулемёт с водяным кожухом
 function nestGeos() {
   const hull = new GeoBuilder(), tur = new GeoBuilder(), gun = new GeoBuilder();
-  const bag = 0x8f7f5a, iron = 0x34322c, dk = 0x474c3e, wood = 0x6e5536;
+  const BAG = bagGeo(), iron = 0x34322c, dk = 0x474c3e, wood = 0x6e5536;
   // Два ряда мешков по кругу с проходом сзади
-  for (let k = 0; k < 8; k++) { const a = (-0.78 + k * 0.222) * Math.PI; hull.add(BAG, M(Math.sin(a) * 1.15, 0.17, -Math.cos(a) * 1.15, 0, -a, 0, 0.42, 0.17, 0.25), bag, 0.1); }
-  for (let k = 0; k < 7; k++) { const a = (-0.67 + k * 0.222) * Math.PI; hull.add(BAG, M(Math.sin(a) * 1.13, 0.47, -Math.cos(a) * 1.13, 0, -a, 0, 0.41, 0.16, 0.24), bag, 0.1); }
+  for (let k = 0; k < 8; k++) { const a = (-0.78 + k * 0.222) * Math.PI; hull.add(BAG, M(Math.sin(a) * 1.15, 0.15, -Math.cos(a) * 1.15, 0, -a, k % 2 ? 0.04 : -0.04, 0.43, 0.155, 0.24), SACK, 0.14); }
+  for (let k = 0; k < 7; k++) { const a = (-0.67 + k * 0.222) * Math.PI; hull.add(BAG, M(Math.sin(a) * 1.13, 0.43, -Math.cos(a) * 1.13, 0, -a, k % 2 ? -0.05 : 0.05, 0.42, 0.15, 0.23), SACK, 0.14); }
+  for (let k = 0; k < 2; k++) { const a = (k ? 1 : -1) * 0.34 * Math.PI; hull.add(BAG, M(Math.sin(a) * 1.13, 0.7, -Math.cos(a) * 1.13, 0, -a, 0.03, 0.4, 0.14, 0.22), SACK, 0.14); }
   // Тренога и вертлюг
   for (const a of [0, 2.25, -2.25]) capsule(hull, 0, 0.76, 0, Math.sin(a) * 0.55, 0.03, -Math.cos(a) * 0.55, 0.026, iron, 6);
   hull.cyl(0.07, 0.09, 0.1, 10, 0, 0.78, 0, iron, 0, 0, 0, 0.02);
