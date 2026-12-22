@@ -583,7 +583,7 @@ function chuteGeo() {
   }
   return b.build();
 }
-const _E = new THREE.Euler(), _V = new THREE.Vector3(), CAP = 8;
+const _E = new THREE.Euler(), _V = new THREE.Vector3(), CAP = 16;
 // Круг винта виден только на оборотах — без образца в сцене его шейдер собирался бы посреди боя, на первом взлёте
 export const DISC = new THREE.RingGeometry(0.14, 1.36, 36, 1);
 export const DISC_MAT = new THREE.MeshBasicMaterial({ color: 0x2c2620, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false });

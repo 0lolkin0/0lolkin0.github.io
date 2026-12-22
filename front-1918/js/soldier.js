@@ -201,7 +201,7 @@ export class Soldier {
     speed *= lerp(1, 0.5, this.crouchT);
     speed *= lerp(1, 0.27, this.proneT);
     speed *= lerp(1, 0.55, this.adsT);
-    if (w.inWire(this.pos.x, this.pos.z)) speed *= this.proneT > 0.5 ? 0.8 : 0.42;
+    if (this.chute <= 0 && w.inWire(this.pos.x, this.pos.z)) speed *= this.proneT > 0.5 ? 0.8 : 0.42;
     let mx = inp.mx, mz = inp.mz;
     if (charging) { mx = -Math.sin(this.yaw); mz = -Math.cos(this.yaw); mag = 1; }
     const tvx = mx * speed, tvz = mz * speed;

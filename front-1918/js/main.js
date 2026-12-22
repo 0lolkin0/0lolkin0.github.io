@@ -623,6 +623,9 @@ class Game {
     }
     const h = this.freeHorse(team, forPlayer);
     if (h) opts.push({ kind: 'tank', label: 'Конь', x: h.pos.x, z: h.pos.z, tank: h });
+    // Со своего дирижабля прыгают с парашютом. Пока новая полоса штурма закрыта — рано
+    const ship = this.vehicles.find((v) => v.kind === 'airship' && v.team === team && v.alive && !v.crashing && Math.max(Math.abs(v.pos.x), Math.abs(v.pos.z)) < PLAY - 8);
+    if (ship && !(this.assault && this.assault.lock > 0)) opts.push({ kind: 'air', label: 'Дирижабль', x: ship.pos.x, z: ship.pos.z, ship });
     return opts;
   }
   // Свободный конь у своего штаба. На стороне игрока последнего коня боты не берут — он ждёт игрока
@@ -673,6 +676,9 @@ class Game {
     if (initial) return this.assault && team === this.assault.def ? pick(opts.filter((o) => o.flag && o.flag.active)) || opts[0] : opts[0];
     const tks = opts.filter((o) => o.kind === 'tank' && this.time - o.tank.lastDriverExit > 8);
     if (tks.length && Math.random() < 0.4 && !s.squad) return pick(tks);
+    // Дирижабль завис над чужим флагом — оттуда идёт десант. Отряд прыгает следом за игроком
+    const air = opts.find((o) => o.kind === 'air');
+    if (air && ((s.squad && this.player && this.player.chute > 0) || (Math.random() < 0.5 && this.activeFlags.some((f) => f.owner !== team && Math.hypot(f.x - air.x, f.z - air.z) < 55)))) return air;
     if (s.squad) {
       const pl = this.player;
       if (pl && pl.state === 'alive' && !pl.vehicle && this.time - pl.lastDamage > 4 && Math.random() < 0.6) return { kind: 'squad', x: pl.pos.x, z: pl.pos.z, mate: pl };
@@ -694,6 +700,7 @@ class Game {
       s.spawn(opt.tank.pos.x, opt.tank.pos.z, opt.tank.yaw);
       if (s.isPlayer ? opt.tank.takeOver(s) : opt.tank.enter(s)) return;
     }
+    if (opt.kind === 'air' && opt.ship.alive && !opt.ship.crashing) { opt.ship.drop(s); return; }
     if (opt.kind === 'hq') [x, z] = w.randomFreePoint(hq.x + rand(-16, 16), hq.z + rand(-6, 6), 5);
     else if (opt.kind === 'flag') [x, z] = w.randomFreePoint(opt.flag.x, opt.flag.z, opt.flag.r * 0.85);
     else if (opt.kind === 'squad' && opt.mate.state === 'alive') {
@@ -830,13 +837,14 @@ class Game {
       c.fillStyle = s.squad ? '#7dff8a' : 'rgba(95,180,255,0.85)';
       c.beginPath(); c.arc(x, y, s.squad ? 4 : 3, 0, TAU); c.fill();
     }
+    for (const v of this.vehicles) if (v.kind === 'airship' && v.alive && !v.crashing) { const [x, y] = toS(v.pos.x, v.pos.z); this.hud.shipIcon(c, x, y, 17, (X.flip ? Math.PI : 0) - v.yaw, v.team === p.team ? '#5fb4ff' : '#ff4a3d'); }
     // Точки высадки. Техника у штаба стоит рядом: кружки раздвигаем, чтобы подписи не налезали друг на друга
     const opts = this.deployOpts || [], near = [];
     // Подпись должна поместиться целиком, даже если точка у самого края карты
     for (const o of opts) {
       [o.sx, o.sy] = toS(o.x, o.z);
       if (o.kind === 'flag') continue;
-      o.sx = clamp(o.sx, 28, r.width - 28); o.sy = clamp(o.sy, 32, r.height - (o.kind === 'tank' ? 32 : 16));
+      o.sx = clamp(o.sx, 28, r.width - 28); o.sy = clamp(o.sy, 32, r.height - (o.kind === 'tank' || o.kind === 'air' ? 32 : 16));
       near.push(o);
     }
     for (let n = 0; n < 12; n++) for (const a of near) for (const b of near) {
@@ -850,12 +858,15 @@ class Game {
       const sel = this.deploySel && o.kind === this.deploySel.kind && o.label === this.deploySel.label;
       c.strokeStyle = sel ? '#ffd45c' : 'rgba(255,255,255,0.75)';
       c.lineWidth = sel ? 4 : 2;
-      const rr = o.kind === 'flag' ? 20 : 12;
+      const rr = o.kind === 'flag' ? 20 : o.kind === 'air' ? 17 : 12;
       c.beginPath(); c.arc(x, y, rr, 0, TAU); c.stroke();
       if (o.kind !== 'flag') {
         c.fillStyle = sel ? '#ffd45c' : '#fff';
         c.font = '700 11px Oswald, sans-serif';
-        c.fillText(o.kind === 'hq' ? 'ШТАБ' : o.kind === 'tank' ? o.tank.cfg.short : o.label, x, o.kind === 'tank' ? y + rr + 9 : y - rr - 9);
+        const name = o.kind === 'hq' ? 'ШТАБ' : o.kind === 'air' ? 'ДИРИЖАБЛЬ' : o.kind === 'tank' ? o.tank.cfg.short : o.label, ty = o.kind === 'tank' || o.kind === 'air' ? y + rr + 9 : y - rr - 9;
+        // Тёмная обводка: на светлом песке и снегу подпись иначе теряется
+        c.lineWidth = 3; c.lineJoin = 'round'; c.strokeStyle = 'rgba(20,16,12,0.8)';
+        c.strokeText(name, x, ty); c.fillText(name, x, ty);
       }
     }
   }
@@ -899,6 +910,7 @@ class Game {
     this.updateControls();
     $('rotate').hidden = !(this.touch && innerHeight > innerWidth);
     if (p.vehicle) this.hud.announce(p.vehicle.cfg.inside, true);
+    else if (p.chute > 0) this.hud.announce('Прыжок! Правьте куполом к флагу', true);
   }
   // Кнопки точек высадки под картой: то же, что выбор на карте, но нагляднее
   renderSpawnList(opts) {
@@ -920,8 +932,8 @@ class Game {
     };
     for (const o of opts) {
       const sel = this.deploySel && o.kind === this.deploySel.kind && o.label === this.deploySel.label;
-      const label = o.kind === 'hq' ? 'Штаб' : o.kind === 'tank' ? o.label + (o.tank.driver ? ' · бот уступит' : '') : o.label;
-      add(label, o, (sel ? 'on ' : '') + (o.kind === 'tank' ? 'tank' : ''));
+      const label = o.kind === 'hq' ? 'Штаб' : o.kind === 'air' ? 'Дирижабль · с парашютом' : o.kind === 'tank' ? o.label + (o.tank.driver ? ' · бот уступит' : '') : o.label;
+      add(label, o, (sel ? 'on ' : '') + (o.kind === 'tank' || o.kind === 'air' ? 'tank' : ''));
     }
     for (const tk of dead) add(`${tk.cfg.name} — через ${left(tk)} с`, null, 'tank');
   }

@@ -254,6 +254,8 @@ export class BotBrain {
       if (o.isPlayer) sc *= g.playerAggro;
       // Укрывшихся видно хуже
       if (o.crouchT > 0.5 && d > 40) sc *= 1.4;
+      // По парашютисту, пока он высоко, стреляет каждый третий: остальным хватает дел на земле
+      if (o.chute > 0 && o.pos.y - s.pos.y > 8) { if (s.id % 3) continue; sc = sc * 1.4 + 15; }
       cands.push([sc, o]);
     }
     // С противотанковым ружьём — в первую очередь по вражеской технике

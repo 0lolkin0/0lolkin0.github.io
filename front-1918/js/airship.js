@@ -354,6 +354,14 @@ export class Airship {
       s.spottedUntil = Math.max(s.spottedUntil, g.time + 1.2);
     }
   }
+  // Десант: прыжок из-под киля то с левого, то с правого борта, купол раскрывается сразу
+  drop(s) {
+    this.side = -(this.side || 1); this.at(this.side * 2, -R0 - 4.5, rand(-3, 12), _v);
+    const x = _v.x, y = _v.y, z = _v.z;
+    s.spawn(x, z, this.yaw);
+    s.pos.y = y; s.vel.set(-Math.sin(this.yaw) * SPEED, -4, -Math.cos(this.yaw) * SPEED); s.pitch = s.isPlayer && !s.bot ? -0.5 : 0;
+    s.onGround = false; s.chute = 0.01;
+  }
   rayHit(ox, oy, oz, dx, dy, dz, maxT) {
     // Эллипсоид вдоль курса
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), A = 7.8, B = 7.8, C = LEN + 1;
