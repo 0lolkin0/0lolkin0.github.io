@@ -37,7 +37,7 @@ void main() {
   al *= smoothstep(0.5, 0.36, length(r.xz) / uBox.x);
   if (!low) al *= smoothstep(0.5, 0.4, abs(r.y) / uBox.y) * step(top - 0.1, wp.y);
   vec4 mv = viewMatrix * vec4(wp, 1.0);
-  al *= smoothstep(0.3, 1.1, -mv.z);
+  al *= low ? mix(0.12, 1.0, smoothstep(1.2, 9.0, -mv.z)) : smoothstep(0.3, 1.1, -mv.z); // у самых ног позёмка едва заметна
   vec3 v = mat3(viewMatrix) * vel; float l = length(v.xy);
   vec2 d = l > 1e-3 ? v.xy / l : vec2(0.0, 1.0);
   // Тоньше пикселя не рисуем — вместо этого частица бледнее, и вдали ничего не мерцает
@@ -113,7 +113,7 @@ export class Weather {
   }
   scan(i0, j0, i1, j1) {
     const w = this.world, st = SIZE / N, half = SIZE / 2, D = this.data, hf = THREE.DataUtils.toHalfFloat;
-    for (let j = Math.max(0, j0); j <= Math.min(N - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(N - 1, i1); i++) D[j * N + i] = hf(w.groundAt((i + 0.5) * st - half, (j + 0.5) * st - half, 60));
+    for (let j = Math.max(0, j0); j <= Math.min(N - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(N - 1, i1); i++) D[j * N + i] = hf(w.groundAt((i + 0.5) * st - half, (j + 0.5) * st - half, 60, 0.75));
     this.roof.needsUpdate = true;
   }
   // Здесь что-то разрушили или вырыли воронку: через миг пересчитаем этот кусок

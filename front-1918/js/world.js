@@ -394,14 +394,14 @@ export class World {
     });
     return out;
   }
-  // Пол под ногами: рельеф или верх ящика/стены (если не выше шага)
-  groundAt(x, z, y) {
+  // Пол под ногами: рельеф или верх ящика/стены (если не выше шага). min — не замечать предметы уже этого (стволы, столбы)
+  groundAt(x, z, y, min = 0) {
     let g = this.height(x, z);
     const i = clamp(Math.floor((x + HALF) / G), 0, GN - 1), j = clamp(Math.floor((z + HALF) / G), 0, GN - 1);
     const cell = this.cells[j * GN + i];
     for (let k = 0; k < cell.length; k++) {
       const c = cell[k];
-      if (c.dead || c.top <= g || c.top > y + STEP) continue;
+      if (c.dead || c.top <= g || c.top > y + STEP || (min && (c.kind === 0 ? Math.max(c.hx, c.hz) : c.r) < min)) continue;
       if (c.kind === 0) {
         const dx = x - c.x, dz = z - c.z;
         const lx = dx * c.c - dz * c.s, lz = dx * c.s + dz * c.c;
