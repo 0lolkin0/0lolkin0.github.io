@@ -309,12 +309,13 @@ export class Combat {
     t.reloadT = 0; t.adsT = 0; t.chargeT = 0; t.throwT = 0;
     if (!t.knock) { t.vel.x *= 0.3; t.vel.z *= 0.3; }
     t.downAt = g.time;
-    t.stats.deaths++;
+    t.stats.deaths++; t.stats.streak = 0;
     t.killer = attacker;
     t.killWeapon = wid;
     if (attacker && attacker !== t && attacker.team !== t.team) {
-      attacker.stats.kills++;
-      if (head) attacker.stats.heads++;
+      const as = attacker.stats;
+      as.kills++; as.best = Math.max(as.best, ++as.streak);
+      if (head) as.heads++;
       g.addScore(attacker, SCORE.kill + (head ? SCORE.head : 0), head ? 'Убийство в голову' : 'Убийство');
       for (const [a, d] of t.damageLog) {
         if (a !== attacker && a.team !== t.team && d >= 25) { a.stats.assists++; g.addScore(a, SCORE.assist, 'Помощь'); }

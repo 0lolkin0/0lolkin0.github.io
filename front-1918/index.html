@@ -264,6 +264,11 @@ body.touch #moveHint { display: block; }
 #endRank em { color: var(--green); font-style: normal; }
 #endRank small { color: var(--muted); }
 #endScores { margin-top: 10px; }
+#endHeroes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 12px; }
+#endHeroes div { background: rgba(255,255,255,.05); border-left: 3px solid var(--line); border-radius: 6px; padding: 6px 10px; min-width: 0; }
+#endHeroes span, #endHeroes small { display: block; font-size: 11px; color: var(--muted); }
+#endHeroes b { display: block; font: 600 17px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#endHeroes .ally { border-color: #62b0ff; } #endHeroes .foe { border-color: #ff6a55; } #endHeroes .me { border-color: var(--brass); background: rgba(200,160,70,.14); } #endHeroes .me b { color: var(--brass); }
 
 #scores { position: fixed; inset: 0; background: rgba(10,9,6,.82); display: flex; align-items: center; justify-content: center; padding: 14px; z-index: 5; }
 #scores .card { max-width: 820px; }
@@ -326,7 +331,7 @@ body.ready #loading { display: none; }
   .classBtn { min-width: 150px; }
   #mapWrap { min-height: 240px; }
   #scoresBody, #endScores { grid-template-columns: 1fr; }
-  #endStats { grid-template-columns: repeat(2, 1fr); }
+  #endStats, #endHeroes { grid-template-columns: repeat(2, 1fr); }
   #capture { width: 180px; }
 }
 </style>
@@ -543,6 +548,7 @@ body.ready #loading { display: none; }
       <button class="btn" id="btnEndMenu">Меню</button>
       <button class="btn big" id="btnAgain">Ещё бой</button>
     </div>
+    <div id="endHeroes"></div>
     <div id="endScores"></div>
   </div>
 </section>

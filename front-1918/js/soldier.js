@@ -29,7 +29,7 @@ export class Soldier {
     this.walkPhase = Math.random() * TAU;
     this.lieT = 0;
     this.respawnT = 0; this.downT = 0;
-    this.stats = { kills: 0, deaths: 0, score: 0, revives: 0, caps: 0, assists: 0, heads: 0 };
+    this.stats = { kills: 0, deaths: 0, score: 0, revives: 0, caps: 0, assists: 0, heads: 0, veh: 0, streak: 0, best: 0 };
     this.input = { mx: 0, mz: 0, sprint: false, crouch: false, prone: false, jump: false, fire: false, ads: false, reload: false, grenade: false, gadget: false, melee: false, swap: false, hold: false, mask: false };
     this.ammo = {};
     this.sights = {};

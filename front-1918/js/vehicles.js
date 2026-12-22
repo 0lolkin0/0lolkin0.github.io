@@ -685,6 +685,7 @@ export class Tank {
     }
     if (attacker && team >= 0 && attacker.team !== team) {
       g.addScore(attacker, cfg.score, cfg.gone || cfg.name + ' уничтожен');
+      if (!cfg.static) attacker.stats.veh++;
       g.hud.killfeed(attacker, 'at', { name: cfg.static ? cfg.name : cfg.name + ' ' + TEAMS[team].adj, team }, false);
     }
     g.combat.explode(this.pos.x, this.pos.y + 1, this.pos.z, cfg.static ? 4 : 6, cfg.static ? 60 : 80, attacker, 'tank', 0);
@@ -692,7 +693,7 @@ export class Tank {
   }
 }
 
-// ---------- Цеппелин ----------
+// ---------- Дирижабль ----------
 function airshipGeo(team) {
   const T = TEAMS[team];
   const b = new GeoBuilder();
@@ -826,7 +827,7 @@ export class Airship {
     if (this.hp <= 0) {
       this.crashing = true;
       this.killer = attacker;
-      if (attacker && attacker.team !== this.team) g.addScore(attacker, 800, 'Цеппелин сбит');
+      if (attacker && attacker.team !== this.team) { g.addScore(attacker, 800, 'Дирижабль сбит'); attacker.stats.veh++; }
       g.hud.announce(this.team === g.player.team ? 'Наш дирижабль сбит!' : 'Вражеский дирижабль сбит!', this.team !== g.player.team);
       g.audio.explosion(this.pos.x, this.pos.y, this.pos.z, 2);
       g.effects.airburst(this.pos.x, this.pos.y, this.pos.z);

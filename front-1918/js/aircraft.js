@@ -461,7 +461,7 @@ export class Plane {
       g.combat.finishOff(d, attacker);
     }
     if (attacker && attacker.team !== this.team) {
-      g.addScore(attacker, cfg.score, cfg.gone);
+      g.addScore(attacker, cfg.score, cfg.gone); attacker.stats.veh++;
       g.hud.killfeed(attacker, 'at', { name: cfg.name + ' ' + TEAMS[this.team].adj, team: this.team }, false);
     }
     if (g.player && g.player.team === this.team && g.player !== d) g.hud.announce('Наш самолёт сбит', false);

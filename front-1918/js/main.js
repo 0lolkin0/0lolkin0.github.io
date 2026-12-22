@@ -113,6 +113,8 @@ class Game {
     } catch (_) { return ''; }
   }
   get discreteGpu() { return /nvidia|geforce|rtx|gtx|quadro|radeon rx|radeon pro|arc a\d/i.test(this.gpuName); }
+  // Встроенная в процессор видеокарта (или программная отрисовка): тяжёлые эффекты ей не по силам
+  get weakGpu() { return !this.discreteGpu && /intel|iris|\buhd\b|radeon(\(tm\))? (vega \d+ )?graphics|swiftshader|llvmpipe|basic render/i.test(this.gpuName); }
   g() { return this.settings.gfx; }
   // Настройки графики: пресет (низкий … эпик) и отдельные параметры; старые сохранения переводим на новую схему
   initGfxSettings() {
@@ -121,7 +123,7 @@ class Game {
     const q = params.get('quality') || (!g && st.quality && st.quality !== 'auto' ? st.quality : null);
     if (q && GFX_PRESETS[q]) g = { preset: q, ...GFX_PRESETS[q] };
     if (!g || (!GFX_PRESETS[g.preset] && g.preset !== 'custom')) {
-      const p = this.touch ? 'medium' : this.discreteGpu ? 'ultra' : 'high';
+      const p = this.touch || this.weakGpu ? 'medium' : this.discreteGpu ? 'ultra' : 'high';
       g = { preset: p, ...GFX_PRESETS[p] };
     }
     for (const k of GFX_KEYS) if (g[k] === undefined) g[k] = (GFX_PRESETS[g.preset] || GFX_PRESETS.high)[k];
@@ -267,7 +269,16 @@ class Game {
     this.fpsAcc = 0; this.fpsN = 0;
     this.fps = fps;
     if (this.settings.showFps) $('fps').textContent = Math.round(fps) + ' FPS · ' + Math.round(this.renderer.getPixelRatio() * 100) + '%';
-    if (this.state !== 'play' || this.g().res !== 'auto') return;
+    if (this.state !== 'play') return;
+    // Кадров мало уже десять секунд подряд — один раз подсказываем, что сделать. Сами картинку не портим
+    this.slowT = fps < (this.touch ? 24 : 32) ? (this.slowT || 0) + 1 : 0;
+    if (this.slowT >= 10 && !this.slowTold && !AUTOPLAY && this.g().preset !== 'low') {
+      this.slowTold = true;
+      this.hud.announce(`Мало кадров: ${Math.round(fps)} в секунду`, undefined, !this.touch && this.weakGpu
+        ? 'Игра идёт на встроенной видеокарте. Включите мощную: Параметры Windows → Дисплей → Графика'
+        : 'Плавнее станет, если выбрать уровень ниже: Пауза → Настройки → Графика');
+    }
+    if (this.g().res !== 'auto') return;
     const old = this.drs;
     if (fps < 45) this.drs = Math.max(0.7, this.drs - 0.05);
     else if (fps > 57 && this.drs < 1) this.drs = Math.min(1, this.drs + 0.05);
@@ -1692,7 +1703,7 @@ class Game {
     $('endTitle').textContent = good ? 'Победа' : 'Поражение';
     $('endTitle').className = good ? 'good' : 'bad';
     const as = this.assault;
-    $('endSub').textContent = `${as ? (this.winner === as.att ? 'Оборона прорвана' : `Приступ отбит, взято полос: ${as.cur} из ${as.list.length}`) : TEAMS[this.winner].name + ' побеждают'} · ${this.world.def.name}`;
+    $('endSub').textContent = `${as ? (this.winner === as.att ? 'Оборона прорвана' : `Приступ отбит, взято полос: ${as.cur} из ${as.list.length}`) : TEAMS[this.winner].name + (this.winner ? ' побеждают' : ' побеждает')} · ${this.world.def.name}`;
     const all = this.soldiers.slice().sort((a, b) => b.stats.score - a.stats.score);
     const place = all.indexOf(p) + 1;
     $('endStats').innerHTML = [
@@ -1703,6 +1714,14 @@ class Game {
     const prog = rk.to > rk.from ? (this.save.xp - rk.from) / (rk.to - rk.from) : 1;
     $('endRank').innerHTML = `<div class="rk">${rk.name}${after.index > before.index ? ' <em>— новое звание!</em>' : ''}</div>
       <div class="xpbar"><i style="width:${clamp(prog, 0, 1) * 100}%"></i></div><small>+${xpGain} опыта${rk.next ? ` · до звания «${rk.next}»: ${rk.to - this.save.xp}` : ''}</small>`;
+    // Герои боя: лучший в каждом деле с обеих сторон (при равенстве — у кого больше очков)
+    $('endHeroes').innerHTML = [
+      ['Лучший боец', 'score', 'очки'], ['Без единой смерти', 'best', 'убийств подряд'], ['Меткий глаз', 'heads', 'попаданий в голову'],
+      ['Гроза машин', 'veh', 'уничтожено техники'], ['Первый у флага', 'caps', 'захваты'], ['Спаситель', 'revives', 'поднято раненых'],
+    ].map(([t, k, what]) => {
+      const s = all.reduce((a, b) => (b.stats[k] > a.stats[k] ? b : a));
+      return s.stats[k] > 0 ? `<div class="${s === p ? 'me' : s.team === p.team ? 'ally' : 'foe'}"><span>${t}</span><b>${s === p ? 'Вы' : s.name}</b><small>${what}: ${s.stats[k]}</small></div>` : '';
+    }).join('');
     this.hud.fillScores();
     $('endScores').innerHTML = $('scoresBody').innerHTML;
     if (AUTOPLAY) window.__ended = { winner: this.winner, tickets: this.teams.map((t) => t.tickets), time: this.time };
@@ -1984,7 +2003,7 @@ class Game {
       row('Кнопка огня слева', check('leftFire')),
       row('Инверсия по вертикали', check('invertY')),
       '<h3>Графика</h3>',
-      row('Видеокарта', `<span class="gpu${this.discreteGpu ? ' ok' : ''}">${this.gpuName || 'неизвестно'}</span>`),
+      row('Видеокарта', `<span class="gpu${this.discreteGpu ? ' ok' : ''}">${this.gpuName || 'неизвестно'}</span>`, this.weakGpu && !this.touch ? 'встроенная. Есть GeForce или Radeon? Параметры Windows → Дисплей → Графика → «Высокая производительность»' : ''),
       row('Пресет', gsel('preset', [['low', 'Низкий'], ['medium', 'Средний'], ['high', 'Высокий'], ['ultra', 'Ультра'], ['epic', 'Эпик — максимум'], ['custom', 'Свой']])),
       row('Эффекты уровня RTX', gchk('rtx', rtxOn), 'отражения SSR + затенение GTAO + лучи солнца'),
       row('Разрешение рендера', gsel('res', [['50', '50%'], ['67', '67%'], ['75', '75%'], ['85', '85%'], ['100', '100% — родное'], ['125', '125% — суперсэмплинг'], ['150', '150%'], ['200', '200% — очень тяжело'], ['auto', 'Авто по FPS']])),
