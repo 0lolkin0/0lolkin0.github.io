@@ -397,6 +397,15 @@ export class Effects {
     F.spawn(DOT, x, y, z, 0, 0, 0, 0.42 * b, 0.3, 0.05, C.flash, 1, 0, 0, -1);
     if (Math.random() < 0.6) F.spawn(PUFF, x + dx * 0.3, y + dy * 0.3, z + dz * 0.3, dx * 1.4, 0.3, dz * 1.4, 0.22 * b, 2.6, rand(0.6, 1), C.smokeL, 0.26, -0.2, 1.4);
   }
+  // Разрыв зенитного снаряда: вспышка и плотный тёмный клубок
+  flak(x, y, z) {
+    const F = this.fx;
+    this.flash(x, y, z, 14, 18, 0.12);
+    F.spawn(DOT, x, y, z, 0, 0, 0, 2.6, 0.4, 0.07, C.flash, 1, 0, 0, -1);
+    for (let i = 0; i < 3; i++) F.spawn(PUFF, x, y, z, rand(-3, 3), rand(-3, 3), rand(-3, 3), rand(0.7, 1.2), 1, rand(0.2, 0.4), C.soot, 0.95, 0, 3, 1.2, 2);
+    for (let i = 0; i < 6; i++) F.spawn(PUFF, x, y, z, rand(-2.4, 2.4), rand(-2, 2.2), rand(-2.4, 2.4), rand(1.1, 1.9), 0.8, rand(2.5, 4.5), C.soot, 0.72, -0.03, 1.8);
+    for (let i = 0; i < 4; i++) F.spawn(DOT, x, y, z, rand(-16, 16), rand(-12, 14), rand(-16, 16), 0.3, 0, rand(0.15, 0.35), C.spark, 1, 9, 0.6, -1, 1, 0.1);
+  }
   smokePuff(x, y, z, s = 1, dark = false) {
     this.fx.spawn(PUFF, x + rand(-0.4, 0.4) * s, y, z + rand(-0.4, 0.4) * s, rand(-0.3, 0.3), rand(1, 2), rand(-0.3, 0.3), rand(0.9, 1.6) * s, 2, rand(3, 5.5), dark ? C.soot : C.smokeL, dark ? 0.6 : 0.42, -0.15, 0.3);
   }

@@ -8,6 +8,7 @@ import { Soldier } from './soldier.js';
 import { SoldierRenderer } from './troops.js';
 import { BotBrain } from './ai.js';
 import { Tank, Airship, Biplane } from './vehicles.js';
+import { Plane, Chutes } from './aircraft.js';
 import { Combat } from './combat.js';
 import { ViewModel } from './viewmodel.js';
 import { Input } from './input.js';
@@ -350,10 +351,11 @@ class Game {
     this.flagObjs = this.world.def.flags.map((f, i) => this.makeFlag(f, this.world.flagPoles[i]));
     this.hqCloth = this.world.hqBanners.map((b) => this.makeCloth(b.x, b.y, b.z, 2.6, 1.6));
     this.planes = [new Biplane(this, 0, 0), new Biplane(this, 1, Math.PI)];
+    this.chutes = new Chutes(scene, this.gfx);
     this.combat = new Combat(this);
     this.soldiers = [];
     this.vehicles = [];
-    this.tanks = []; this.horses = [];
+    this.tanks = []; this.horses = []; this.aircraft = [];
     this.flags = []; this.activeFlags = []; this.assault = null;
     this.applyQuality();
   }
@@ -511,11 +513,19 @@ class Game {
       const sp = this.emplacementSpot(f, i);
       if (sp) this.tanks.push(new Tank(this, -1, sp, i % 2 ? 'gun' : 'nest'));
     });
+    // Самолёт у каждой стороны, а против чужого — зенитка у ближнего к штабу флага
+    this.aircraft = perTeam >= 6 ? [new Plane(this, 0), new Plane(this, 1)] : [];
+    if (this.aircraft.length) for (let t = 0; t < 2; t++) {
+      const hq = this.world.def.hq[t], f = this.flags.slice().sort((a, b) => Math.abs(a.z - hq.z) - Math.abs(b.z - hq.z))[0];
+      const sp = f && this.emplacementSpot(f, t + 2.6, 6, this.tanks.filter((k) => k.cfg.static).map((k) => k.pos), true);
+      if (sp) this.tanks.push(new Tank(this, -1, sp, 'flak'));
+    }
+    for (const pl of this.planes) pl.mesh.visible = !this.aircraft.length;
     this.kits = new Kits(this);
     // Кони у штабов: по два на сторону, в малом бою — по одному
     this.horses = [];
     for (let t = 0; t < 2; t++) for (let i = 0; i < (perTeam >= 10 ? 2 : 1); i++) this.horses.push(new Horse(this, t, this.horseSpot(t, i), i * 2 + t + ((Math.random() * 6) | 0)));
-    this.vehicles = [...this.tanks, ...this.horses];
+    this.vehicles = [...this.tanks, ...this.horses, ...this.aircraft];
     this.heavyAt = perTeam >= 12 && !this.assault ? 200 : Infinity;
     // Боты появляются в штабе
     for (const s of this.soldiers) if (!s.isPlayer || AUTOPLAY) this.spawnSoldier(s, this.botSpawnChoice(s, true));
@@ -545,7 +555,8 @@ class Game {
       if (v.mesh) this.scene.remove(v.mesh);
       if (v.setEmitter) v.setEmitter(0);
     }
-    this.vehicles = []; this.tanks = []; this.horses = [];
+    this.vehicles = []; this.tanks = []; this.horses = []; this.aircraft = [];
+    for (const pl of this.planes) pl.mesh.visible = true;
     this.effects.emitters = this.world.smokers.map((sm) => ({ ...sm, size: 1 }));
     this.audio.engine(0);
   }
@@ -573,7 +584,7 @@ class Game {
       if (Math.hypot(s.pos.x - hq.x, s.pos.z - hq.z) < 35) continue;
       opts.push({ kind: 'squad', label: s.name, x: s.pos.x, z: s.pos.z, mate: s });
     }
-    for (const tk of this.tanks) {
+    for (const tk of [...this.tanks, ...this.aircraft]) {
       if (tk.team !== team || !tk.alive || tk.cfg.static) continue;
       if (!tk.driver || (forPlayer && tk.driver.bot && !tk.driver.isPlayer)) opts.push({ kind: 'tank', label: tk.cfg.name, x: tk.pos.x, z: tk.pos.z, tank: tk });
     }
@@ -594,19 +605,26 @@ class Game {
   }
   // Место для орудия у флага: ровная свободная площадка в 6–17 м от древка (чем ближе, тем лучше), стволом наружу
   // gap — не ближе стольких метров к уже занятым местам
-  emplacementSpot(f, i, gap = 0, taken = []) {
+  // sky — для зенитки: из годных мест берём то, откуда лучше всего видно небо
+  emplacementSpot(f, i, gap = 0, taken = [], sky = false) {
     const w = this.world;
+    let best = null, bs = -1;
     for (let k = 0; k < 160; k++) {
-      const a = i * 2.4 + k * 0.83, d = 6.5 + Math.floor(k / 8) * 0.55;
+      const a = i * 2.4 + k * 0.83, d = (sky ? 9 : 6.5) + Math.floor(k / 8) * 0.55;
       const x = f.x + Math.sin(a) * d, z = f.z + Math.cos(a) * d, h = w.height(x, z);
       if (Math.abs(x) > PLAY - 6 || Math.abs(z) > PLAY - 6 || w.nearFootprint(x, z, 2.2) || w.blockedAt(x, z, h, 2.2)) continue;
       if (gap && taken.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < gap * gap)) continue;
       let lo = h, hi = h;
       for (let q = 0; q < 8; q++) { const hh = w.height(x + Math.sin(q * 0.785) * 1.8, z + Math.cos(q * 0.785) * 1.8); lo = Math.min(lo, hh); hi = Math.max(hi, hh); }
       if (hi - lo > 0.5 || w.puddles.some((pd) => Math.hypot(x - pd.x, z - pd.z) < pd.r + 2)) continue;
-      return { x, z, yaw: yawTo(x - f.x, z - f.z) };
+      const spot = { x, z, yaw: yawTo(x - f.x, z - f.z) };
+      if (!sky) return spot;
+      let open = 0;
+      for (let q = 0; q < 16; q++) if (!(w.raycast(x, h + 1.6, z, Math.sin(q * 0.393) * 0.92, 0.39, Math.cos(q * 0.393) * 0.92, 50, null) < 50)) open++;
+      if (open > bs) { bs = open; best = spot; }
+      if (open === 16) break;
     }
-    return null;
+    return best;
   }
   // Где у штаба стоит дополнительная техника: броневик — по другую сторону от танка, тяжёлый танк — дальше в ту же
   vehSpawn(team, type) {
@@ -781,7 +799,13 @@ class Game {
     }
     // Точки высадки. Техника у штаба стоит рядом: кружки раздвигаем, чтобы подписи не налезали друг на друга
     const opts = this.deployOpts || [], near = [];
-    for (const o of opts) { [o.sx, o.sy] = toS(o.x, o.z); if (o.kind !== 'flag') near.push(o); }
+    // Подпись должна поместиться целиком, даже если точка у самого края карты
+    for (const o of opts) {
+      [o.sx, o.sy] = toS(o.x, o.z);
+      if (o.kind === 'flag') continue;
+      o.sx = clamp(o.sx, 28, r.width - 28); o.sy = clamp(o.sy, 32, r.height - (o.kind === 'tank' ? 32 : 16));
+      near.push(o);
+    }
     for (let n = 0; n < 12; n++) for (const a of near) for (const b of near) {
       const dx = b.sx - a.sx, dy = b.sy - a.sy;
       if (a === b || dx < 0 || (dx === 0 && opts.indexOf(b) < opts.indexOf(a)) || dx > 50 || Math.abs(dy) > 34) continue;
@@ -847,8 +871,8 @@ class Game {
   renderSpawnList(opts) {
     const box = $('spawnList');
     if (!box) return;
-    const dead = this.tanks.filter((tk) => tk.team === this.player.team && !tk.alive);
-    const tankWait = dead.map((tk) => tk.type + Math.max(0, Math.ceil(tk.respawnT))).join(',');
+    const dead = [...this.tanks, ...this.aircraft].filter((tk) => tk.team === this.player.team && !tk.alive);
+    const left = (tk) => Math.max(0, Math.ceil(tk.falling ? tk.cfg.respawn : tk.respawnT)), tankWait = dead.map((tk) => tk.type + left(tk)).join(',');
     const sig = opts.map((o) => o.kind + o.label + (o.tank && o.tank.driver ? '*' : '')).join('|') + '#' + (this.deploySel ? this.deploySel.kind + this.deploySel.label : '') + '#' + tankWait;
     if (box.dataset.sig === sig) return;
     box.dataset.sig = sig;
@@ -866,12 +890,14 @@ class Game {
       const label = o.kind === 'hq' ? 'Штаб' : o.kind === 'tank' ? o.label + (o.tank.driver ? ' · бот уступит' : '') : o.label;
       add(label, o, (sel ? 'on ' : '') + (o.kind === 'tank' ? 'tank' : ''));
     }
-    for (const tk of dead) add(`${tk.cfg.name} — через ${Math.max(0, Math.ceil(tk.respawnT))} с`, null, 'tank');
+    for (const tk of dead) add(`${tk.cfg.name} — через ${left(tk)} с`, null, 'tank');
   }
   updateControls() {
     const p = this.player;
     document.body.classList.toggle('in-tank', !!p.crew);
     document.body.classList.toggle('mounted', !!p.mount);
+    const air = !!p.crew && !!p.crew.cfg.air;
+    document.body.classList.toggle('in-plane', air);
     document.body.classList.toggle('touch', this.input.touchMode);
     document.body.classList.toggle('left-fire', !!this.settings.leftFire);
     const gb = document.querySelector('[data-btn="gadget"] span');
@@ -879,7 +905,10 @@ class Game {
     const ge = document.querySelector('[data-btn="gadget"] em');
     if (ge) ge.textContent = GADGETS[p.cls.gadget].short.toLowerCase();
     const ae = document.querySelector('[data-btn="ads"] em');
-    if (ae) ae.textContent = p.crew ? 'оптика' : 'прицел';
+    if (ae) ae.textContent = p.crew && !air ? 'оптика' : 'прицел';
+    const label = (k, icon, text) => { const b = document.querySelector(`[data-btn="${k}"]`); if (!b || b.dataset.k === icon) return; b.dataset.k = icon; b.querySelector('span').innerHTML = ICONS[icon]; b.querySelector('em').textContent = text; };
+    label('mg', air ? 'bomb' : 'mg', air ? 'бомба' : 'пулемёт');
+    label('exit', air ? 'chute' : 'exit', air ? 'прыгнуть' : 'выйти');
     const me = document.querySelector('[data-btn="melee"] em');
     if (me) me.textContent = p.mount ? 'сабля' : 'штык';
     this.updatePcHint();
@@ -916,7 +945,9 @@ class Game {
     const pc = !this.input.touchMode && this.state === 'play';
     $('clickPlay').hidden = !(pc && !document.pointerLockElement && this.player && this.player.state === 'alive' && $('bigmap').hidden);
     $('pcKeys').hidden = !pc || !!this.player.vehicle;
-    $('pcKeysTank').hidden = !pc || !this.player.crew;
+    const crew = this.player.crew;
+    $('pcKeysTank').hidden = !pc || !crew || !!crew.cfg.air;
+    $('pcKeysPlane').hidden = !pc || !crew || !crew.cfg.air;
     $('pcKeysHorse').hidden = !pc || !this.player.mount;
   }
   toggleMap(on = $('bigmap').hidden) {
@@ -956,8 +987,9 @@ class Game {
     this.flags = []; this.activeFlags = []; this.assault = null;
     this.soldierR.update([], 0, null, this.view);
     this.horseR.update([], 0, this.view);
+    this.chutes.update([], 0);
     for (const fo of this.flagObjs) { fo.cloth.visible = true; fo.ring.visible = true; fo.cloth.material.color.setHex(0xe8e2d0); fo.ring.material.color.setHex(0xe8e2d0); }
-    document.body.classList.remove('ended', 'downed', 'in-tank', 'mounted');
+    document.body.classList.remove('ended', 'downed', 'in-tank', 'in-plane', 'mounted');
     this.renderMenu();
   }
   persist() {
@@ -1069,7 +1101,7 @@ class Game {
     if (p.state !== 'alive') return;
     if (inp.ev.has('pause')) { this.pause(true); return; }
     if (inp.ev.has('spot')) this.spot(p);
-    if (p.crew) { this.tankControl(dt, inp, k); return; }
+    if (p.crew) { if (p.crew.cfg.air) this.planeControl(dt, inp, k); else this.tankControl(dt, inp, k); return; }
     // Чем сильнее приближение, тем медленнее обзор
     k *= lerp(1, 1 / p.zoom, p.adsT);
     // Помощь в прицеливании на сенсоре
@@ -1206,6 +1238,7 @@ class Game {
     if (!p.elite) for (const h of this.horses) {
       if (h.alive && !h.driver && Math.hypot(h.pos.x - p.pos.x, h.pos.z - p.pos.z) < 2.3 && Math.abs(h.pos.y - p.pos.y) < 1.8) return { kind: 'tank', tank: h, label: h.cfg.use };
     }
+    for (const a of this.aircraft) if (a.alive && !a.flying && a.team === p.team && !p.elite && Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) < 5) return { kind: 'tank', tank: a, label: 'Взлететь' };
     for (const t of this.tanks) {
       if (!t || !t.alive) continue;
       // Свою машину можно забрать у бота; орудие у флага — ничьё, пока свободно
@@ -1239,6 +1272,7 @@ class Game {
       if (!t || t.team === p.team || t.team < 0 || !t.alive) continue;
       consider(t, 'tank', t.pos.x, t.pos.y + 1.4, t.pos.z, 2.6);
     }
+    for (const a of this.aircraft) if (a.team !== p.team && a.alive && a.flying) consider(a, 'tank', a.pos.x, a.pos.y, a.pos.z, 4);
     if (!best) return;
     const o = best.obj, until = this.time + 7;
     const fresh = (o.spottedUntil || 0) < this.time;
@@ -1255,7 +1289,7 @@ class Game {
     this.tankZoom = !!inp.ads;
     if (this.tankZoom) k *= 0.3;
     this.camYaw -= inp.dx * k * 0.9;
-    this.camPitch = clamp(this.camPitch - inp.dy * k * 0.9 * inv, -0.35, 0.6);
+    this.camPitch = clamp(this.camPitch - inp.dy * k * 0.9 * inv, -0.35, Math.max(0.6, t.cfg.pmax || 0));
     t.input.throttle = -inp.my;
     t.input.steer = inp.mx;
     t.input.fire = inp.fire;
@@ -1277,7 +1311,7 @@ class Game {
     _v.copy(cam.position).addScaledVector(_d, dist);
     const m = t.muzzle(_v2);
     const dx = _v.x - m.x, dz = _v.z - m.z, dh = Math.hypot(dx, dz);
-    const drop = 0.5 * 9.8 * (dh / 150) ** 2;
+    const drop = t.cfg.aa ? 0 : 0.5 * 9.8 * (dh / 150) ** 2;
     t.input.aimYaw = yawTo(dx, dz);
     t.input.aimPitch = Math.atan2(_v.y - m.y + drop, dh);
     // Точка, куда реально смотрит ствол
@@ -1286,6 +1320,49 @@ class Game {
     this.tankAim = (this.tankAim || new THREE.Vector3()).copy(m).addScaledVector(_d, Math.min(gh, 250));
     this.tankAimDist = dist < 300 ? dist : 0;
     p.yaw = t.turretYaw;
+  }
+
+  // Самолёт: взгляд показывает, куда лететь; W и S — газ, A и D — вираж, пробел или F — бомба, E — прыжок с парашютом
+  planeControl(dt, inp, k) {
+    const p = this.player, a = p.vehicle, st = this.settings, inv = st.invertY ? -1 : 1, I = a.input;
+    this.tankZoom = !!inp.ads;
+    if (this.tankZoom) k *= 0.55;
+    this.camYaw -= inp.dx * k * 0.9 + inp.mx * 1.15 * dt;
+    this.camPitch = clamp(this.camPitch - inp.dy * k * 0.9 * inv, -1.15, 1.0);
+    if (a.back || a.takeoffT > 0) {
+      const q = Math.min(1, dt * 2);
+      this.camYaw += angleDiff(this.camYaw, a.yaw) * q; this.camPitch += ((a.back ? 0 : 0.12) - this.camPitch) * q;
+    }
+    I.throttle = -inp.my; I.steer = inp.mx; I.fire = inp.fire; I.bomb = inp.mg || inp.ev.has('grenade');
+    if (inp.ev.has('interact') || inp.ev.has('exit')) {
+      a.exit();
+      this.audio.engine(0);
+      this.tankZoom = false;
+      this.input.setAds(false);
+      this.updateControls();
+      p.yaw = this.camYaw; p.pitch = 0;
+      return;
+    }
+    // Точка под перекрестием: земля, вражеский самолёт рядом с ним или просто небо
+    const cam = this.camera.position;
+    dirFromYawPitch(this.camYaw, this.camPitch, _d);
+    let dist = clamp(this.world.raycast(cam.x, cam.y, cam.z, _d.x, _d.y, _d.z, 360, null), 50, 360);
+    const touch = this.input.touchMode, aa = touch ? st.aimAssist : 0;
+    for (const e of this.vehicles) {
+      if (e.team === p.team || !e.alive || !(e.kind === 'airship' || (e.kind === 'plane' && e.flying))) continue;
+      const dx = e.pos.x - cam.x, dy = e.pos.y - cam.y, dz = e.pos.z - cam.z, D = Math.hypot(dx, dy, dz);
+      const ang = Math.acos(clamp((dx * _d.x + dy * _d.y + dz * _d.z) / D, -1, 1));
+      if (D > 330 || ang > 9 * DEG) continue;
+      if (ang < 5 * DEG) dist = D;
+      if (aa) { const q = Math.min(1, dt * 1.8 * aa); this.camYaw += angleDiff(this.camYaw, yawTo(dx, dz)) * q; this.camPitch += (Math.atan2(dy, Math.hypot(dx, dz)) - this.camPitch) * q; }
+    }
+    _v.copy(cam).addScaledVector(_d, dist);
+    const dx = _v.x - a.pos.x, dy = _v.y - a.pos.y, dz = _v.z - a.pos.z;
+    I.aimYaw = yawTo(dx, dz); I.aimPitch = Math.atan2(dy, Math.hypot(dx, dz));
+    dirFromYawPitch(a.yaw, a.pitch, _d);
+    this.tankAim = (this.tankAim || new THREE.Vector3()).copy(a.pos).addScaledVector(_d, dist);
+    this.tankAimDist = dist < 355 ? dist : 0;
+    p.yaw = a.yaw;
   }
 
   // ---------- Обновление ----------
@@ -1391,7 +1468,7 @@ class Game {
       f.cnt[0] = 0; f.cnt[1] = 0;
       if (!f.active) { f.contested = false; continue; }
       for (const s of this.soldiers) {
-        if (s.state !== 'alive') continue;
+        if (s.state !== 'alive' || (s.vehicle && s.vehicle.cfg.air)) continue;
         const dx = s.pos.x - f.x, dz = s.pos.z - f.z;
         if (dx * dx + dz * dz < f.r * f.r && Math.abs(s.pos.y - f.pole.y) < 10) {
           f.cnt[s.team]++;
@@ -1490,7 +1567,7 @@ class Game {
     }
     if (!best) return;
     const foe = near[1 - best.team];
-    if (foe < 16 || foe > 130) return;
+    if (gun.cfg.aa ? foe < 16 || !this.vehicles.some((v) => v.alive && v.team !== best.team && (v.kind === 'airship' || v.flying)) : foe < 16 || foe > 130) return;
     best.bot.wantTank = gun;
   }
   director(dt) {
@@ -1499,7 +1576,7 @@ class Game {
     this.assignT -= dt;
     if (this.assignT <= 0) {
       this.assignT = 4;
-      for (const tk of this.tanks) {
+      for (const tk of [...this.tanks, ...this.aircraft]) {
         if (!tk.alive || tk.driver) continue;
         if (tk.cfg.static) { this.assignCrew(tk); continue; }
         const t = tk.team;
@@ -1646,6 +1723,16 @@ class Game {
       cam.rotation.set(this.camPitch + sy * 0.4, this.camYaw + sx * 0.4, 0);
       this.viewYaw = this.camYaw;
       fov = this.tankZoom ? zoomFov(st.fov, 2.2) : st.fov;
+    } else if (p.crew && p.vehicle.cfg.air) {
+      // За самолётом: камера смотрит туда, куда лётчик хочет лететь, а машина доворачивает следом
+      const v = p.vehicle, z = (this.planeZoom = lerp(this.planeZoom || 0, this.tankZoom ? 1 : 0, Math.min(1, dt * 8)));
+      const back = lerp(v.cfg.cam[0], 5.6, z), up = lerp(v.cfg.cam[1], 1.9, z);
+      dirFromYawPitch(this.camYaw, this.camPitch, _d); dirFromYawPitch(this.camYaw, this.camPitch + Math.PI / 2, _v2);
+      cam.position.copy(v.pos).addScaledVector(_d, -back).addScaledVector(_v2, up);
+      cam.position.y = Math.max(cam.position.y, v.ground(cam.position.x, cam.position.z) + 0.9);
+      cam.rotation.set(this.camPitch + sy, this.camYaw + sx, v.roll * 0.13);
+      this.viewYaw = this.camYaw;
+      fov = lerp(st.fov + clamp((v.speed - v.cfg.cruise) / 14, 0, 1) * 8, zoomFov(st.fov, 1.8), z);
     } else if (p.crew && this.tankZoom) {
       // Прицел наводчика: камера на башне, приближение ×3.5
       const v = p.vehicle;
@@ -1749,13 +1836,14 @@ class Game {
     this.updateView();
     this.soldierR.update(this.soldiers, t, (this.state === 'play' || this.state === 'pause' || this.state === 'end') && p.state === 'alive' ? hideSelf : null, this.view, SOLDIER_NEAR[this.g().detail]);
     this.horseR.update(this.horses, t, this.view, SOLDIER_NEAR[this.g().detail] * 1.2);
+    this.chutes.update(this.soldiers, t);
     const fp = (this.state === 'play' || this.state === 'end') && p.state === 'alive' && !p.crew;
     if (fp) {
       const vc = this.viewmodel.cur, sabre = p.mount && p.sabreT > 0, wid = sabre ? 'sabre' : p.weapon.id, optic = !sabre && p.sight.optic;
       if (!vc || vc.wid !== wid || vc.optic !== optic) this.viewmodel.set(p.team, wid, optic);
       this.viewmodel.update(dt, p, (this.lookDX || 0) * 0.004, (this.lookDY || 0) * 0.004, this.camera.aspect);
     }
-    const scopeKind = fp && p.scoped ? p.sight.reticle : this.state === 'play' && p.crew && this.tankZoom && !p.vehicle.cfg.static ? 'tank' : null;
+    const scopeKind = fp && p.scoped ? p.sight.reticle : this.state === 'play' && p.crew && this.tankZoom && !p.vehicle.cfg.static && !p.vehicle.cfg.air ? 'tank' : null;
     this.hud.setScope(scopeKind);
     if (!$('bigmap').hidden) { this.mapT -= dt; if (this.mapT <= 0) { this.mapT = 0.3; this.hud.drawFullMap($('bigmapCv')); } }
     this.render(fp && this.viewmodel.visible);

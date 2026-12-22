@@ -42,7 +42,7 @@ export class Soldier {
     this.stepAcc = 0;
     this.recoilP = 0; this.recoilY = 0;
     this.switchT = 0;
-    this.burnT = 0; this.sabreT = 0;
+    this.burnT = 0; this.sabreT = 0; this.chute = 0;
   }
   // wid — выбранное основное оружие класса (если не задано — первое из списка)
   setClass(id, wid) {
@@ -95,7 +95,7 @@ export class Soldier {
     this.state = 'alive';
     if (this.elite) { this.slots[0] = this.baseWeapon; this.elite = null; }
     this.hp = 100;
-    this.burnT = 0; this.sabreT = 0;
+    this.burnT = 0; this.sabreT = 0; this.chute = 0;
     this.lieT = 0; this.crouchT = 0; this.proneT = 0; this.adsT = 0;
     this.slot = 0;
     // Боты берут разное оружие своего класса и разные гранаты
@@ -232,8 +232,11 @@ export class Soldier {
         this.onGround = false;
       }
     }
-    p.x = clamp(p.x, -PLAY, PLAY);
-    p.z = clamp(p.z, -PLAY, PLAY);
+    if (this.chute > 0) {
+      // Под куполом сносит к полю боя, если прыгнули за его краем
+      if (Math.abs(p.x) > PLAY - 4) p.x -= Math.sign(p.x) * 11 * dt;
+      if (Math.abs(p.z) > PLAY - 4) p.z -= Math.sign(p.z) * 11 * dt;
+    } else { p.x = clamp(p.x, -PLAY, PLAY); p.z = clamp(p.z, -PLAY, PLAY); }
     this.applyGravity(dt);
     if (this.onGround && charging === false) {
       const moved = Math.hypot(p.x - ox, p.z - oz);
@@ -378,13 +381,19 @@ export class Soldier {
   applyGravity(dt) {
     const w = this.game.world, p = this.pos;
     this.vel.y -= GRAV * dt;
+    // Парашют раскрывается за полсекунды и держит спуск около 5 м/с
+    if (this.chute > 0) {
+      this.chute = Math.min(1, this.chute + dt * 1.5);
+      const v = lerp(-20, -5.2, this.chute);
+      if (this.vel.y < v) this.vel.y += (v - this.vel.y) * Math.min(1, dt * 7);
+    }
     let ny = p.y + this.vel.y * dt;
     const ground = w.groundAt(p.x, p.z, p.y);
     if (ny <= ground) {
       if (!this.onGround && this.vel.y < -11 && this.state === 'alive') {
         this.game.combat.damage(this, (-this.vel.y - 11) * 9, null, 'fall', false, 0, 0, false);
       }
-      ny = ground; this.vel.y = 0; this.onGround = true;
+      ny = ground; this.vel.y = 0; this.onGround = true; this.chute = 0;
     } else if (this.onGround && this.vel.y <= 0 && ny - ground < 0.5) {
       ny = ground; this.vel.y = 0;
     } else this.onGround = false;

@@ -157,6 +157,17 @@ export class Gfx {
     return this.track(m, () => { m.defines.CLOUDS = this.q >= 1 ? 1 : 0; m.alphaToCoverage = this.msaa; });
   }
 
+  // Шёлк парашюта: с изнанки светится почти так же ярко, как сверху
+  silk() {
+    const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+    m.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <lights_lambert_pars_fragment>', THREE.ShaderChunk.lights_lambert_pars_fragment
+        .replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = dotNL > 0.0 ? dotNL : dotNL * -0.7;'));
+    };
+    m.customProgramCacheKey = () => 'silk';
+    return m;
+  }
+
   // Полотнище флага: цвет команды, светлый рисунок, на просвет ткань светится
   banner(label = '') {
     const key = 'ban_' + label, map = this.cache[key] || (this.cache[key] = bannerTex(label));

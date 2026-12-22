@@ -197,9 +197,14 @@ export class Hud {
     if (h) { $('mountFill').style.width = clamp(h.hp / h.maxHp, 0, 1) * 100 + '%'; this.set('mountNum', Math.ceil(h.hp / h.maxHp * 100) + '%'); }
     if (p.crew) {
       const v = p.vehicle;
-      this.set('wname', v.cfg.name + (v.cfg.static ? ' · цела на ' : ' · броня ') + Math.ceil(v.hp / v.maxHp * 100) + '%');
-      this.set('mag', v.cfg.shell && v.reload > 0 ? '…' : '●');
-      this.set('reserve', !v.cfg.shell ? 'пулемёт' : v.reload > 0 ? 'заряжание' : 'орудие готово');
+      this.set('wname', v.cfg.name + (v.cfg.static || v.cfg.air ? ' · прочность ' : ' · броня ') + Math.ceil(v.hp / v.maxHp * 100) + '%');
+      if (v.cfg.air) {
+        this.set('mag', v.beltT > 0 ? '…' : v.belt);
+        this.set('reserve', `бомбы ${'●'.repeat(v.bombs)}${'○'.repeat(v.cfg.bombs - v.bombs)} · ${Math.round(v.speed * 3.6)} км/ч · ${Math.max(0, Math.round(v.agl))} м`);
+      } else {
+        this.set('mag', v.cfg.shell && !v.cfg.aa && v.reload > 0 ? '…' : '●');
+        this.set('reserve', !v.cfg.shell ? 'пулемёт' : v.cfg.aa ? 'автоматический огонь' : v.reload > 0 ? 'заряжание' : 'орудие готово');
+      }
       $('ammoBox').classList.add('tank');
     } else {
       $('ammoBox').classList.remove('tank');
@@ -333,6 +338,7 @@ export class Hud {
       c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(pt[0] - 18 * D, pt[1] + 8 * D, 36 * D, 4 * D);
       c.fillStyle = friend ? COL.friend : COL.enemy; c.fillRect(pt[0] - 18 * D, pt[1] + 8 * D, 36 * D * (v.hp / v.maxHp), 4 * D);
     }
+    this.airMarks(c, W, H, D, cam);
     // Особые наборы: жёлтый ромб над ящиком
     if (g.kits && !p.vehicle && !p.elite && p.state === 'alive') for (const k of g.kits.list) {
       if (!k.ready) continue;
@@ -406,6 +412,7 @@ export class Hud {
       c.stroke();
       c.fillStyle = 'rgba(255,255,255,0.95)'; c.fillRect(cx - 1.5 * D, cy - 1.5 * D, 3 * D, 3 * D);
       const v = p.vehicle;
+      if (v.cfg.air) this.bombSight(c, v, W, H, D);
       if (g.tankAimDist) { c.font = `600 ${11 * D}px Oswald, sans-serif`; c.fillText(Math.round(g.tankAimDist) + ' м', cx + 44 * D, cy - 10 * D); }
       if (g.tankAim) {
         const pt = this.project(g.tankAim.x, g.tankAim.y, g.tankAim.z);
@@ -414,9 +421,10 @@ export class Hud {
           c.beginPath(); c.moveTo(pt[0] - 9 * D, pt[1]); c.lineTo(pt[0] + 9 * D, pt[1]); c.moveTo(pt[0], pt[1] - 9 * D); c.lineTo(pt[0], pt[1] + 9 * D); c.stroke();
         }
       }
-      if (v.reload > 0) {
+      const wait = v.cfg.air ? v.beltT / v.cfg.beltT : v.cfg.aa ? 0 : v.reload / (v.cfg.reload || 1);
+      if (wait > 0) {
         c.strokeStyle = 'rgba(255,200,120,0.9)'; c.lineWidth = 3 * D;
-        c.beginPath(); c.arc(cx, cy, 20 * D, -Math.PI / 2, -Math.PI / 2 + (1 - v.reload / 3.4) * TAU); c.stroke();
+        c.beginPath(); c.arc(cx, cy, 20 * D, -Math.PI / 2, -Math.PI / 2 + (1 - wait) * TAU); c.stroke();
       }
     }
     // Попадания
@@ -460,10 +468,66 @@ export class Hud {
     c.fillStyle = '#ffd45c'; c.fill();
     c.lineWidth = a * 0.3; c.strokeStyle = 'rgba(30,22,8,0.85)'; c.stroke();
   }
+  // Силуэт самолёта носом вверх, повёрнутый на a
+  planeIcon(c, x, y, r, a, color) {
+    c.save(); c.translate(x, y); c.rotate(a);
+    c.fillStyle = color; c.strokeStyle = 'rgba(15,12,8,0.75)'; c.lineWidth = r * 0.22;
+    c.beginPath();
+    for (const [px, py] of [[0, -1], [0.16, -0.75], [0.17, -0.42], [1, -0.3], [1, 0.02], [0.17, 0.06], [0.1, 0.62], [0.42, 0.72], [0.42, 0.95], [0, 0.88], [-0.42, 0.95], [-0.42, 0.72], [-0.1, 0.62], [-0.17, 0.06], [-1, 0.02], [-1, -0.3], [-0.17, -0.42], [-0.16, -0.75]]) c.lineTo(px * r, py * r);
+    c.closePath(); c.stroke(); c.fill();
+    c.restore();
+  }
+  // Самолёты: своих видно всегда, чужих — вблизи или помеченными. Лётчику стрелка у края показывает, где противник,
+  // зенитчику и пулемётчику кружок — куда стрелять с упреждением
+  airMarks(c, W, H, D, cam) {
+    const g = this.g, p = g.player, crew = p.crew, t = g.time;
+    for (const v of g.aircraft) {
+      if (!v.alive || v === p.vehicle) continue;
+      const friend = v.team === p.team, d = v.pos.distanceTo(cam), spotted = v.spottedUntil > t || (v.driver && v.driver.spottedUntil > t);
+      if (!v.flying) {
+        // Свободная машина на поле
+        if (!friend || p.vehicle || p.state !== 'alive' || d > 90) continue;
+        const pt = this.project(v.pos.x, v.pos.y + 2.2, v.pos.z);
+        if (pt) { this.planeIcon(c, pt[0], pt[1], 8 * D, 0, COL.friend); c.fillStyle = '#e8e2d0'; c.font = `600 ${10.5 * D}px Oswald, sans-serif`; c.fillText('Самолёт · ' + Math.round(d) + ' м', pt[0], pt[1] - 16 * D); }
+        continue;
+      }
+      const duel = crew && crew.cfg.air;
+      if (!friend && !spotted && !duel && d > 170) continue;
+      const color = friend ? COL.friend : COL.enemy, pt = this.project(v.pos.x, v.pos.y, v.pos.z);
+      if (pt && pt[0] > 0 && pt[0] < W && pt[1] > 0 && pt[1] < H) {
+        const y = pt[1] - (26 + 900 / Math.max(12, d)) * D;
+        this.planeIcon(c, pt[0], y, 8.5 * D, 0, color);
+        c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(pt[0] - 15 * D, y + 11 * D, 30 * D, 3 * D);
+        c.fillStyle = color; c.fillRect(pt[0] - 15 * D, y + 11 * D, 30 * D * (v.hp / v.maxHp), 3 * D);
+        c.fillStyle = '#eee'; c.font = `600 ${10 * D}px Oswald, sans-serif`; c.fillText(Math.round(d) + ' м', pt[0], y - 14 * D);
+        if (!friend && crew && crew.cfg.aa && d < 260) {
+          const q = d / crew.cfg.shell.speed, L = this.project(v.pos.x + v.vel.x * q, v.pos.y + v.vel.y * q, v.pos.z + v.vel.z * q);
+          if (L) { c.strokeStyle = 'rgba(255,212,92,0.95)'; c.lineWidth = 2 * D; c.beginPath(); c.arc(L[0], L[1], 11 * D, 0, TAU); c.stroke(); c.fillStyle = 'rgba(255,212,92,0.95)'; c.fillRect(L[0] - 1.5 * D, L[1] - 1.5 * D, 3 * D, 3 * D); }
+        }
+      } else if (!friend && duel) {
+        const e = g.camera.matrixWorldInverse.elements, X = v.pos.x, Y = v.pos.y, Z = v.pos.z;
+        const vx = e[0] * X + e[4] * Y + e[8] * Z + e[12], vy = e[1] * X + e[5] * Y + e[9] * Z + e[13], a = Math.atan2(vx, vy), R = Math.min(W, H) * 0.36;
+        const x = W / 2 + Math.sin(a) * R, y = H / 2 - Math.cos(a) * R;
+        c.save(); c.translate(x, y); c.rotate(a); c.fillStyle = color; c.globalAlpha = 0.9;
+        c.beginPath(); c.moveTo(0, -11 * D); c.lineTo(8 * D, 6 * D); c.lineTo(0, 2 * D); c.lineTo(-8 * D, 6 * D); c.closePath(); c.fill(); c.restore();
+        c.fillStyle = '#eee'; c.font = `600 ${10 * D}px Oswald, sans-serif`; c.fillText(Math.round(d) + ' м', x - Math.sin(a) * 18 * D, y + Math.cos(a) * 18 * D);
+      }
+    }
+  }
+  // Место падения бомбы, сброшенной сейчас, и предупреждение о краю района
+  bombSight(c, v, W, H, D) {
+    const q = v.takeoffT > 0 ? null : v.impact(_v), pt = q && this.project(q.x, q.y + 0.3, q.z);
+    if (pt && pt[1] < H - 40 * D) {
+      const on = v.bombs > 0 && v.bombCd <= 0;
+      c.strokeStyle = on ? 'rgba(255,176,70,0.95)' : 'rgba(200,200,200,0.45)'; c.lineWidth = 2 * D;
+      c.beginPath(); c.ellipse(pt[0], pt[1], 15 * D, 8 * D, 0, 0, TAU); c.moveTo(pt[0] - 5 * D, pt[1]); c.lineTo(pt[0] + 5 * D, pt[1]); c.moveTo(pt[0], pt[1] - 4 * D); c.lineTo(pt[0], pt[1] + 4 * D); c.stroke();
+    }
+    if (v.back) { c.fillStyle = '#ffd45c'; c.font = `700 ${15 * D}px Oswald, sans-serif`; c.fillText('Край района — машина разворачивается к бою', W / 2, H * 0.28); }
+  }
   drawMinimap() {
     const g = this.g, p = g.player, c = this.mctx, S = this.mm.width;
     if (!g.world) return;
-    const k = S / 130;
+    const k = S / (p.crew && p.crew.cfg.air ? 250 : 130); // с воздуха видно дальше
     const ox = p.vehicle ? p.vehicle.pos.x : p.pos.x, oz = p.vehicle ? p.vehicle.pos.z : p.pos.z;
     const yaw = g.viewYaw;
     c.clearRect(0, 0, S, S);
@@ -512,6 +576,7 @@ export class Hud {
       if (!friend && v.team >= 0 && v.kind === 'tank' && !(v.spottedUntil > g.time || (v.driver && v.driver.spottedUntil > g.time))) continue;
       const pt = toS(v.pos.x, v.pos.z);
       if (v.kind === 'horse') { if (!v.driver && (friend || v.team < 0) && inside(pt)) this.shoe(c, pt[0], pt[1], S * 0.026, v.team < 0 ? '#f2ecd8' : COL.friend); continue; }
+      if (v.kind === 'plane') { if (inside(pt) && (friend || (v.flying && (v.spottedUntil > g.time || v.pos.distanceTo(g.camera.position) < 170)))) this.planeIcon(c, pt[0], pt[1], S * 0.05, g.viewYaw - v.yaw, friend ? COL.friend : COL.enemy); continue; }
       if (!inside(pt) && v.kind !== 'airship') continue;
       c.fillStyle = v.team < 0 ? 'rgba(255,255,255,0.75)' : friend ? COL.friend : COL.enemy;
       const r = v.kind === 'airship' ? S * 0.06 : v.cfg && v.cfg.static ? S * 0.024 : S * 0.04;
@@ -635,6 +700,7 @@ export class Hud {
       if (!friend && v.team >= 0 && v.kind === 'tank' && !(v.spottedUntil > g.time || (v.driver && v.driver.spottedUntil > g.time))) continue;
       const [x, y] = toS(v.pos.x, v.pos.z);
       if (v.kind === 'horse') { if (!v.driver && (friend || v.team < 0)) this.shoe(c, x, y, 5, v.team < 0 ? '#f2ecd8' : COL.friend); continue; }
+      if (v.kind === 'plane') { if (friend || (v.flying && v.spottedUntil > g.time)) this.planeIcon(c, x, y, 9, (flip ? Math.PI : 0) - v.yaw, friend ? COL.friend : COL.enemy); continue; }
       c.fillStyle = v.team < 0 ? 'rgba(255,255,255,0.8)' : friend ? COL.friend : COL.enemy;
       const rr = v.kind === 'airship' ? 10 : v.cfg && v.cfg.static ? 4 : 6;
       c.fillRect(x - rr, y - rr * 0.6, rr * 2, rr * 1.2);

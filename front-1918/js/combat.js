@@ -25,6 +25,7 @@ function projGeo(type, team) {
     b.cyl(0.02, 0.02, 0.05, 6, 0, 0.1, 0, 0x3a3a34);
   }
   else if (type === 'gl') { b.cyl(0.03, 0.034, 0.12, 8, 0, 0, 0, 0x4d4f48, Math.PI / 2); b.cyl(0.012, 0.03, 0.05, 8, 0, 0, 0.08, 0x9a7b3f, Math.PI / 2); }
+  else if (type === 'flak') b.cyl(0.02, 0.035, 0.3, 6, 0, 0, 0, 0x9a7b3f, Math.PI / 2);
   else if (type === 'shell') b.cyl(0.05, 0.08, 0.5, 6, 0, 0, 0, 0x9a7b3f, Math.PI / 2);
   else if (type === 'bomb') { b.cyl(0.12, 0.18, 0.9, 8, 0, 0, 0, 0x3f403b); b.box(0.4, 0.3, 0.02, 0, 0.5, 0, 0x3f403b); }
   return b.build();
@@ -419,7 +420,8 @@ export class Combat {
     g.audio.throwSnd();
   }
   spawnShell(tank, pos, dir) {
-    this.addProjectile({ type: 'shell', owner: tank.driver, team: tank.team, vehicle: tank, pos: pos.clone(), vel: dir.clone().multiplyScalar(150), fuse: 4, age: 0 });
+    const sh = tank.cfg.shell;
+    this.addProjectile({ type: sh.flak ? 'flak' : 'shell', owner: tank.driver, team: tank.team, vehicle: tank, pos: pos.clone(), vel: dir.clone().multiplyScalar(sh.speed || 150), fuse: sh.flak ? 1.25 : 4, age: 0 });
   }
   spawnBomb(ship, x, y, z) {
     this.addProjectile({ type: 'bomb', owner: null, team: ship.team, vehicle: ship, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(-Math.sin(ship.yaw) * 6, -2, -Math.cos(ship.yaw) * 6), fuse: 20, age: 0 });
@@ -438,7 +440,8 @@ export class Combat {
         continue;
       }
       if (!p.rest) {
-        const grav = p.type === 'gl' ? 13 : p.type === 'shell' ? 9.8 : p.type === 'bomb' ? 12 : 13;
+        const grav = p.type === 'gl' ? 13 : p.type === 'shell' ? 9.8 : p.type === 'bomb' ? 12 : p.type === 'flak' ? 3 : 13;
+        if (p.type === 'flak' && this.flakNear(p, dt)) { this.removeProj(i); continue; }
         p.vel.y -= grav * dt;
         const sp = p.vel.length();
         const step = sp * dt;
@@ -447,7 +450,7 @@ export class Combat {
           // Прямое попадание снаряда/ПТ-гранаты в технику или солдата
           let tHit = w.raycast(p.pos.x, p.pos.y, p.pos.z, _d.x, _d.y, _d.z, step, _hit);
           let directV = null;
-          if (p.type === 'shell' || p.type === 'at' || p.type === 'bomb' || p.type === 'gl') {
+          if (p.type === 'shell' || p.type === 'at' || p.type === 'bomb' || p.type === 'gl' || p.type === 'flak') {
             for (const v of g.vehicles) {
               if (!v.alive || v === p.vehicle || v.team === p.team) continue;
               const t = v.rayHit(p.pos.x, p.pos.y, p.pos.z, _d.x, _d.y, _d.z, Math.min(step, tHit));
@@ -483,12 +486,12 @@ export class Combat {
         }
         if (p.type === 'flare' && p.age > 1.6 && !p.burning) { p.burning = true; p.burn = GRENADE.flare.time; p.vel.set(0, 0, 0); p.rest = true; }
         if (p.type === 'flare') g.effects.flareGlow(p.pos.x, p.pos.y, p.pos.z);
-        if ((p.type === 'shell' || p.type === 'gl') && Math.random() < 0.5) g.effects.smokePuff(p.pos.x, p.pos.y, p.pos.z, 0.3);
+        if ((p.type === 'shell' || p.type === 'gl' || p.type === 'flak') && Math.random() < 0.5) g.effects.smokePuff(p.pos.x, p.pos.y, p.pos.z, 0.3);
       }
       if (p.pos.y < -20 || Math.abs(p.pos.x) > 400 || Math.abs(p.pos.z) > 400) { this.removeProj(i); continue; }
       p.fuse -= dt;
       if (p.fuse <= 0) {
-        if (p.type === 'frag' || p.type === 'at' || p.type === 'gl') this.detonate(p, null);
+        if (p.type === 'frag' || p.type === 'at' || p.type === 'gl' || p.type === 'flak') this.detonate(p, null);
         else if (p.type === 'gas' || p.type === 'smoke') this.startCloud(p);
         this.removeProj(i);
         continue;
@@ -496,9 +499,24 @@ export class Combat {
       if (p.mesh) {
         p.mesh.position.copy(p.pos);
         if (!p.rest) { p.mesh.rotation.x += p.spin * dt; p.mesh.rotation.z += p.spin * 0.6 * dt; }
-        if (p.type === 'shell' || p.type === 'bomb' || p.type === 'gl') p.mesh.lookAt(_m.copy(p.pos).add(p.vel));
+        if (p.type === 'shell' || p.type === 'bomb' || p.type === 'gl' || p.type === 'flak') p.mesh.lookAt(_m.copy(p.pos).add(p.vel));
       }
     }
+  }
+  // Зенитный снаряд рвётся, когда проходит рядом с самолётом или дирижаблем
+  flakNear(p, dt) {
+    for (const v of this.g.vehicles) {
+      if (!v.alive || v.team === p.team || (v.kind !== 'plane' && v.kind !== 'airship')) continue;
+      if (v.kind === 'plane' && !v.flying) continue;
+      const rx = v.pos.x - p.pos.x, ry = v.pos.y - p.pos.y, rz = v.pos.z - p.pos.z, sp = p.vel.length() || 1;
+      const t = clamp((rx * p.vel.x + ry * p.vel.y + rz * p.vel.z) / sp, 0, sp * dt), k = t / sp;
+      const d = Math.hypot(rx - p.vel.x * k, ry - p.vel.y * k, rz - p.vel.z * k);
+      if (d > (v.kind === 'plane' ? 5.5 : 9)) continue;
+      p.pos.addScaledVector(p.vel, k);
+      this.detonate(p, null);
+      return true;
+    }
+    return false;
   }
   removeProj(i) {
     const p = this.projectiles[i];
@@ -517,9 +535,22 @@ export class Combat {
       if (directV) directV.damage(sh.direct, p.owner);
       if (p.directS) this.damage(p.directS, 150, p.owner, 'tank', false, 0, 0, true);
       this.explode(x, y, z, sh.radius, sh.dmg, p.owner, 'tank', directV ? 0 : 90, sh.radius / 5);
+    } else if (p.type === 'flak') {
+      const g = this.g, sh = p.vehicle.cfg.shell;
+      if (y > g.world.height(x, z) + 5) { g.effects.flak(x, y, z); g.audio.explosion(x, y, z, 0.45); }
+      else this.explode(x, y, z, sh.radius, sh.dmg, p.owner, 'flak', directV ? 0 : 30, 0.45);
+      if (directV) directV.damage(sh.direct, p.owner);
+      else for (const v of g.vehicles) {
+        if (!v.alive || v.team === p.team || (v.kind !== 'plane' && v.kind !== 'airship')) continue;
+        const d = Math.hypot(v.pos.x - x, v.pos.y - y, v.pos.z - z), R = v.kind === 'plane' ? 9 : 14;
+        if (d < R) v.damage(v.kind === 'plane' ? 28 + 46 * (1 - d / R) : 85, p.owner);
+      }
     } else if (p.type === 'gl') {
       if (directV) directV.damage(p.spec.vehicle, p.owner);
       this.explode(x, y, z, p.spec.radius, p.spec.dmg, p.owner, 'gl', directV ? 0 : 70, 0.72);
+    } else if (p.type === 'bomb' && p.spec) {
+      if (directV) directV.damage(p.spec.direct, p.owner);
+      this.explode(x, y, z, p.spec.radius, p.spec.dmg, p.owner, 'bomb', directV ? 0 : p.spec.vehicle, 1.3, p.team);
     } else if (p.type === 'bomb') {
       if (directV) directV.damage(200, p.owner);
       this.explode(x, y, z, 9, 160, null, 'airship', 150, 1.6, p.team);

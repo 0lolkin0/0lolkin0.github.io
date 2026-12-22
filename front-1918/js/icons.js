@@ -33,6 +33,10 @@ export const ICONS = {
   mask: svg('<path d="M4 11c0-5 3.5-8 8-8s8 3 8 8c0 3-1.5 5-4 6"/><path d="M4 11c0 3 1.5 5 4 6"/><circle cx="8.5" cy="10" r="2.6"/><circle cx="15.5" cy="10" r="2.6"/><rect x="9" y="14.5" width="6" height="6.5" rx="2" fill="currentColor" fill-opacity=".3"/>'),
   // Пометка: глаз и маркер-треугольник
   spot: svg('<path d="M2.5 9.5C5 5.8 8.2 4 12 4s7 1.8 9.5 5.5C19 13.2 15.8 15 12 15s-7-1.8-9.5-5.5z"/><circle cx="12" cy="9.5" r="2.6" fill="currentColor"/><path d="M8.5 17.5h7L12 22z" fill="currentColor"/>'),
+  // Авиабомба
+  bomb: svg('<path d="M12 21.5c-2.6-2-4-4.6-4-7.5s1.4-5 4-6c2.6 1 4 3.1 4 6s-1.400 5.500-4 7.500z" fill="currentColor" fill-opacity=".25"/><path d="M12 8V3.500M8.500 3h7M8.500 3v3.500L12 8l3.500-1.500V3"/>'),
+  // Парашют
+  chute: svg('<path d="M3 10.500C3 6 7 3 12 3s9 3 9 7.500c-1.500-1-3-1-4.500 0-1.500-1-3-1-4.500 0-1.500-1-3-1-4.500 0-1.500-1-3-1-4.500 0z" fill="currentColor" fill-opacity=".25"/><path d="M3.500 10.500L11 18M20.500 10.500L13 18M7.500 10.500L11.600 18M16.500 10.500L12.400 18"/><circle cx="12" cy="20" r="1.800" fill="currentColor"/>'),
   exit: svg('<path d="M14 4H6v16h8"/><path d="M11 12h10M17 8l4 4-4 4"/>'),
   // Карта
   map: svg('<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="currentColor" fill-opacity=".15"/><path d="M9 4v14M15 6v14"/>'),

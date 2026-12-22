@@ -4,6 +4,7 @@ import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, dirFromYawPitch, ra
 import { TEAMS } from './config.js';
 import { profile, lathe, latheZ, capsule } from './models.js';
 import { PLAY } from './world.js';
+import { planeGeo } from './aircraft.js';
 
 const _push = {};
 const _v = new THREE.Vector3(), _d = new THREE.Vector3();
@@ -315,6 +316,38 @@ function nestGeos() {
   return { hull: hull.build(), tur: tur.build(), gun: gun.build() };
 }
 
+// Зенитка: крестовый лафет, тумба, щитки и длинный ствол, который задирается почти в зенит
+function flakGeos(team) {
+  const T = TEAMS[team < 0 ? 0 : team], hull = new GeoBuilder(), tur = new GeoBuilder(), gun = new GeoBuilder();
+  const c = T.tank, dk = T.tankDark, iron = 0x34322c, wood = 0x6a5236, brass = 0xb08a3c;
+  for (let i = 0; i < 4; i++) {
+    const a = Math.PI / 4 + i * Math.PI / 2, sx = Math.sin(a), sz = Math.cos(a);
+    hull.add(BOXG, M(sx * 0.72, 0.13, sz * 0.72, 0, a, 0, 0.16, 0.13, 1.15), c, 0.04);
+    hull.cyl(0.17, 0.2, 0.05, 12, sx * 1.27, 0.03, sz * 1.27, dk, 0, 0, 0, 0.03); hull.cyl(0.035, 0.035, 0.3, 8, sx * 1.27, 0.17, sz * 1.27, iron, 0, 0, 0, 0.02);
+  }
+  hull.cyl(0.24, 0.36, 0.46, 16, 0, 0.3, 0, c, 0, 0, 0, 0.03); hull.cyl(0.3, 0.3, 0.05, 16, 0, 0.54, 0, iron, 0, 0, 0, 0.02);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; hull.sphere(0.022, Math.sin(a) * 0.32, 0.17, Math.cos(a) * 0.32, 0x3b3a33, 1, 1, 1, 0, 0.02); }
+  hull.box(0.52, 0.3, 0.34, 1.0, 0.15, 0.55, wood, 0.5, 0, 0, 0.06); hull.box(0.46, 0.26, 0.32, -1.02, 0.13, 0.5, wood, -0.35, 0, 0, 0.06);
+  for (let i = 0; i < 6; i++) hull.cyl(0.026, 0.026, 0.24, 8, 0.86 + (i % 3) * 0.1, 0.33, 0.48 + (i / 3 | 0) * 0.13, brass, Math.PI / 2, 0.5, 0, 0.05);
+  // Вертлюг с сиденьем наводчика, маховики и щитки
+  tur.cyl(0.29, 0.29, 0.09, 16, 0, 0.04, 0, dk, 0, 0, 0, 0.02);
+  for (const s of [-1, 1]) {
+    tur.add(profile([[-0.24, 0.04], [0.2, 0.04], [0.1, 0.72], [-0.12, 0.72], [-0.24, 0.04]], 0.05, 0.01), M(s * 0.2, 0, 0), c, 0.03);
+    tur.cyl(0.1, 0.1, 0.07, 12, s * 0.23, 0.6, 0, iron, 0, 0, Math.PI / 2, 0.02);
+    tur.add(profile([[0.36, 0.12], [0.4, 0.12], [0.34, 1.02], [0.3, 1.02], [0.36, 0.12]], 0.44, 0.008), M(s * 0.45, 0, 0), dk, 0.04);
+    tur.add(new THREE.TorusGeometry(0.11, 0.013, 6, 16), M(s * 0.34, 0.36, 0.22, 0, 0, 0), iron, 0); tur.box(0.02, 0.02, 0.16, s * 0.34, 0.36, 0.14, iron, 0, 0, 0, 0);
+  }
+  tur.box(0.07, 0.06, 0.7, 0, 0.09, 0.5, iron, 0, 0, 0, 0.02); tur.sphere(0.2, 0, 0.17, 0.86, 0x4a3021, 1, 0.22, 0.8, 1, 0.03);
+  // Ствол с раструбом, кожух накатника, казённик и обойма
+  gun.add(latheZ([[0.075, -0.3], [0.075, 0.42], [0.052, 0.5], [0.04, 0.6], [0.032, 1.95], [0.046, 1.99], [0.062, 2.14], [0.045, 2.145], [0.022, 2.05]], 14), M(0, 0, 0), 0x33322d, 0.02);
+  gun.cyl(0.045, 0.045, 0.95, 10, 0, -0.11, -0.45, 0x2c2b27, Math.PI / 2, 0, 0, 0.02); gun.box(0.17, 0.19, 0.34, 0, 0, 0.4, iron, 0, 0, 0, 0.03);
+  gun.box(0.07, 0.26, 0.13, 0, 0.2, 0.36, brass, 0, 0, 0, 0.05); gun.box(0.05, 0.05, 0.1, 0.13, 0.02, 0.5, 0x1c1c1a, 0, 0, 0, 0);
+  gun.add(new THREE.TorusGeometry(0.1, 0.007, 5, 18), M(-0.2, 0.24, -0.35), iron, 0); gun.add(new THREE.TorusGeometry(0.045, 0.006, 5, 14), M(-0.2, 0.24, -0.35), iron, 0);
+  gun.box(0.012, 0.2, 0.012, -0.2, 0.24, -0.35, iron, 0, 0, 0, 0); gun.box(0.2, 0.012, 0.012, -0.2, 0.24, -0.35, iron, 0, 0, 0, 0); gun.box(0.2, 0.02, 0.02, -0.1, 0.13, -0.3, iron, 0, 0, 0, 0);
+  return { hull: hull.build(), tur: tur.build(), gun: gun.build() };
+}
+const BOXG = new THREE.BoxGeometry(1, 1, 1);
+
 // Типы наземной техники. len / wid — полубаза для наклона по рельефу, hit — половины размеров корпуса для попаданий
 export const VEHICLES = {
   light: {
@@ -343,7 +376,13 @@ export const VEHICLES = {
   nest: {
     name: 'Станковый пулемёт', short: 'ПУЛЕМЁТ', inside: 'Вы за станковым пулемётом', use: 'К пулемёту', hp: 320, speed: 0, rev: 0, acc: 1, brake: 1, turn: 0, radius: 1.45, len: 1, wid: 1, turretTurn: 2.6,
     reload: 0, shell: null, mg: { dmg: 26, cd: 0.085 }, hit: [1.3, 0.42, 1.3], hitY: 0.42, cam: [5, 2], respawn: 60, score: 100, muzzleZ: -0.86, mass: 40,
-    static: true, follow: 0, seat: 0.78, eye: [0, 0.56, 0.66], geos: nestGeos, turret: () => [0, 0.8, 0], pivot: [0, 0.16, 0],
+    static: true, follow: 0, seat: 0.78, eye: [0, 0.56, 0.66], geos: nestGeos, turret: () => [0, 0.8, 0], pivot: [0, 0.16, 0], pmax: 0.95,
+  },
+  // Зенитка бьёт снарядами, которые рвутся рядом с самолётом; по земле слаба
+  flak: {
+    name: 'Зенитка', short: 'ЗЕНИТКА', inside: 'Вы у зенитки: снаряды рвутся рядом с целью', use: 'К зенитке', gone: 'Зенитка уничтожена', hp: 380, speed: 0, rev: 0, acc: 1, brake: 1, turn: 0, radius: 1.55, len: 1.1, wid: 1.1, turretTurn: 2.1,
+    reload: 0.42, shell: { dmg: 45, radius: 3, direct: 150, flak: true, speed: 270 }, mg: null, hit: [0.8, 0.7, 1.2], hitY: 0.7, cam: [5, 2], respawn: 60, score: 150, muzzleZ: -2.16, mass: 40, aa: true,
+    static: true, follow: 0, seat: 1.2, eye: [0, 1.22, 0.86], geos: flakGeos, turret: () => [0, 0.55, 0], pivot: [0, 0.6, 0], pmin: -0.1, pmax: 1.35, pitchV: 1.6,
   },
 };
 
@@ -527,8 +566,8 @@ export class Tank {
     // Наводка башни
     const dy = angleDiff(this.turretYaw, inp.aimYaw);
     this.turretYaw += clamp(dy, -cfg.turretTurn * dt, cfg.turretTurn * dt);
-    const pTarget = clamp(inp.aimPitch - this.pitch, -0.15, 0.4);
-    this.gunPitch += clamp(pTarget - this.gunPitch, -0.9 * dt, 0.9 * dt);
+    const pTarget = clamp(inp.aimPitch - this.pitch, cfg.pmin ?? -0.15, cfg.pmax ?? 0.4), pv = (cfg.pitchV ?? 0.9) * dt;
+    this.gunPitch += clamp(pTarget - this.gunPitch, -pv, pv);
     this.reload -= dt; this.mgCd -= dt;
     this.recoil = Math.max(0, this.recoil - dt * 2.5);
     if (inp.fire) {
@@ -785,24 +824,14 @@ export class Airship {
   }
 }
 
-// ---------- Бипланы для атмосферы ----------
+// ---------- Самолёты в небе на заставке и в малых боях ----------
 export class Biplane {
   constructor(game, team, phase) {
     this.game = game;
-    const T = TEAMS[team];
-    const b = new GeoBuilder();
-    b.box(0.9, 0.9, 5.5, 0, 0, 0, T.tank);
-    b.box(9, 0.12, 1.4, 0, 0.9, -0.6, 0xb7ab8a);
-    b.box(8.4, 0.12, 1.3, 0, -0.35, -0.5, 0xb7ab8a);
-    for (const s of [-3.4, 3.4]) b.box(0.08, 1.25, 0.08, s, 0.28, -0.5, 0x3a3630);
-    b.box(3, 0.1, 0.9, 0, 0.2, 2.5, 0xb7ab8a);
-    b.box(0.1, 1.1, 0.9, 0, 0.7, 2.6, T.banner);
-    b.cyl(0.35, 0.35, 0.3, 8, 0, 0, -2.9, 0x3a3630, Math.PI / 2);
-    this.mesh = new THREE.Mesh(b.build(), game.gfx.triplanar('wood', { local: true, scale: 1, roughness: 0.8, key: 'plane' }));
-    const pb = new GeoBuilder();
-    pb.box(0.15, 2.6, 0.06, 0, 0, 0, 0x4a3826);
-    this.prop = new THREE.Mesh(pb.build(), this.mesh.material);
-    this.prop.position.z = -3.1;
+    const G = planeGeo(team);
+    this.mesh = new THREE.Mesh(G.body, game.gfx.triplanar('fabric', { local: true, scale: 3.2, roughness: 0.6, strength: 0.4, env: 0.8, bump: 0.4, key: 'plane' }));
+    this.prop = new THREE.Mesh(G.prop, this.mesh.material);
+    this.prop.position.z = team ? -2.2 : -2.62;
     this.mesh.add(this.prop);
     game.scene.add(this.mesh);
     this.t = phase;
@@ -819,7 +848,7 @@ export class Biplane {
     const bank = clamp(angleDiff(this.lastYaw ?? yaw, yaw) * 60, -0.8, 0.8);
     this.lastYaw = yaw;
     this.mesh.position.set(x, this.h + Math.sin(this.t * 3) * 6, z);
-    this.mesh.rotation.set(0, yaw, -bank, 'YXZ');
+    this.mesh.rotation.set(0, yaw, bank, 'YXZ');
     this.prop.rotation.z += dt * 40;
   }
 }

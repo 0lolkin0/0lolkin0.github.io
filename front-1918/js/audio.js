@@ -308,8 +308,8 @@ export class GameAudio {
   // Постоянного фонового шума (гул ветра, шипение дождя) больше нет: он раздражал и забивал выстрелы
   startAmbient() {}
   setRain(on) { this.rain = on; }
-  // Мотор танка игрока
-  engine(level) {
+  // Мотор машины игрока: у танка — низкий рокот, у самолёта — ровный гул повыше
+  engine(level, air = false) {
     if (!this.ctx) return;
     if (level <= 0) {
       if (this.eng) { this.eng.g.gain.setTargetAtTime(0.0001, this.t, 0.2); }
@@ -325,8 +325,8 @@ export class GameAudio {
       o.start(); n.start();
       this.eng = { o, g, f };
     }
-    this.eng.o.frequency.setTargetAtTime(34 + level * 30, this.t, 0.15);
-    this.eng.f.frequency.setTargetAtTime(200 + level * 260, this.t, 0.15);
-    this.eng.g.gain.setTargetAtTime(0.09 + level * 0.07, this.t, 0.15);
+    this.eng.o.frequency.setTargetAtTime(air ? 58 + level * 46 : 34 + level * 30, this.t, 0.15);
+    this.eng.f.frequency.setTargetAtTime(air ? 230 + level * 190 : 200 + level * 260, this.t, 0.15);
+    this.eng.g.gain.setTargetAtTime(air ? 0.075 + level * 0.045 : 0.09 + level * 0.07, this.t, 0.15);
   }
 }

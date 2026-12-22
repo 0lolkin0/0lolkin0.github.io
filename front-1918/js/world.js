@@ -1455,7 +1455,7 @@ export class World {
     const bag = mix.filter(([t]) => types[t]).flatMap(([t, w]) => Array(w).fill(t)), want = ({ desert: 170, forest: 760, winter: 620 }[theme] || 560) * k;
     for (let i = 0, tries = 0; bag.length && i < want && tries < want * 14; tries++) {
       const x = r.range(-268, 268), z = r.range(-268, 268), e = Math.max(Math.abs(x), Math.abs(z)) - PLAY;
-      if (e < 2.5 || r() < e / 190 || (n.fbm(x * 0.03 + 12, z * 0.03 - 40, 2) < (theme === 'forest' ? -0.35 : -0.05) && r() > 0.12)) continue;
+      if (e < 2.5 || r() < e / 270 || (n.fbm(x * 0.03 + 12, z * 0.03 - 40, 2) < (theme === 'forest' ? -0.35 : -0.05) && r() > 0.12)) continue;
       const type = bag[Math.floor(r() * bag.length)];
       const y = this.baseHeight(x, z) - 0.25;
       if (type === 'bush' && e > 45) continue;

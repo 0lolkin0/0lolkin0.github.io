@@ -37,20 +37,23 @@ function firGeo() {
   }
   return make(pos, nor, col, idx);
 }
-// Крона из пяти неровных комков: силуэт рваный, а не шаром
+// Ствол и крона из пяти неровных комков: силуэт рваный, а не шаром
 function crownGeo(seed) {
   const r = rng(seed), pos = [], nor = [], col = [], idx = [], g = new THREE.IcosahedronGeometry(1, 0), P = g.attributes.position;
   for (let q = 0; q < 5; q++) {
-    const a = q * 2.4 + r(), d = q ? r.range(0.14, 0.24) : 0, cx = Math.cos(a) * d, cz = Math.sin(a) * d, cy = q ? r.range(0.36, 0.74) : 0.6, R = q ? r.range(0.17, 0.25) : 0.31, at = new Map();
+    const a = q * 2.4 + r(), d = q ? r.range(0.14, 0.24) : 0, cx = Math.cos(a) * d, cz = Math.sin(a) * d, cy = q ? r.range(0.42, 0.76) : 0.62, R = q ? r.range(0.17, 0.25) : 0.29, at = new Map();
     for (let i = 0; i < P.count; i++) {
       const x = P.getX(i), y = P.getY(i), z = P.getZ(i), key = Math.round(x * 1e3) + '_' + Math.round(y * 1e3) + '_' + Math.round(z * 1e3);
       if (!at.has(key)) {
-        const s = R * r.range(0.72, 1.28), Y = clamp(cy + y * s, 0.12, 1), k = 0.34 + 0.72 * Y;
+        const s = R * r.range(0.72, 1.28), Y = clamp(cy + y * s, 0.22, 1), k = 0.34 + 0.72 * Y;
         at.set(key, pos.length / 3); pos.push(cx + x * s, Y, cz + z * s); nor.push(cx * 1.6 + x * 0.6, 0.35 + y * 0.6, cz * 1.6 + z * 0.6); col.push(k, k, k);
       }
       idx.push(at.get(key));
     }
   }
+  const b = pos.length / 3;
+  for (const [y, w] of [[0, 0.032], [0.45, 0.02]]) for (const [x, z] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { pos.push(x * w, y, z * w); nor.push(x, 0.2, z); col.push(0.3, 0.24, 0.22); }
+  for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; idx.push(b + i, b + i + 4, b + j, b + j, b + i + 4, b + j + 4); }
   return make(pos, nor, col, idx);
 }
 function make(pos, nor, col, idx) {
@@ -227,7 +230,7 @@ export class Horizon {
     const geos = [firGeo(), crownGeo(11), crownGeo(23)], bins = {}, m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
     for (let i = 0, tries = 0; i < plan.count * half && tries < plan.count * 14; tries++) {
       const x = r.range(-420, 420), z = r.range(-420, 420), e = edge(x, z);
-      if (e < 105 || r() < smoothstep(160, 320, e) * 0.6) continue;
+      if (e < 128 || r() < smoothstep(170, 320, e) * 0.6) continue; // ближе стоят настоящие деревья
       // Опушки: у края поля ещё и ряды деревьев вдоль меж
       if (n.fbm(x * 0.013 + 40, z * 0.013 - 11, 2) < plan.thr && r() > 0.05) continue;
       if (this.sites.some(([a, b]) => Math.hypot(a - x, b - z) < 34) || this.slope(x, z) > (theme === 'winter' ? 0.95 : 0.7)) continue;

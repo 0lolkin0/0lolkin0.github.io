@@ -1,6 +1,7 @@
 // Мозг бота: выбор цели (флаг, враг, раненый товарищ, танк), путь по сетке, прицеливание с ошибкой и реакцией
 import { clamp, lerp, angleDiff, yawTo, rand, pick, DEG, TAU } from './util.js';
 import { GRENADE } from './config.js';
+import { flyBot } from './aircraft.js';
 
 const PREF_RANGE = { smg: 28, semi: 60, lmg: 55, bolt: 110, revolver: 18, pistol: 18, shotgun: 13, auto: 45, hmg: 62, carbine: 80, atr: 110, flame: 9, belt: 50, gl: 38 };
 
@@ -56,7 +57,7 @@ export class BotBrain {
     const s = this.s, g = this.g;
     const inp = s.input;
     if (s.state !== 'alive') return;
-    if (s.vehicle) { if (s.mount) this.rideHorse(dt); else if (s.vehicle.cfg.static) this.manGun(dt); else this.driveTank(dt); return; }
+    if (s.vehicle) { if (s.mount) this.rideHorse(dt); else if (s.vehicle.cfg.static) this.manGun(dt); else if (s.vehicle.cfg.air) flyBot(this, dt); else this.driveTank(dt); return; }
     this.thinkT -= dt;
     if (this.thinkT <= 0) { this.thinkT = 0.2 + Math.random() * 0.12; this.think(); }
     this.objT -= dt;
@@ -244,6 +245,12 @@ export class BotBrain {
         const d = Math.hypot(v.pos.x - ex, v.pos.z - ez);
         if (d < view * 1.2 && d > 6) cands.push([d * 0.35, v]);
       }
+    }
+    // По самолёту стреляет каждый третий, и только если на земле нет врага ближе
+    if (s.id % 3 === 1 && s.slot === 0 && !s.weapon.proj && !s.weapon.flame && s.weapon.id !== 'shotgun') for (const v of g.aircraft) {
+      if (v.team === s.team || !v.alive || !v.flying) continue;
+      const d = v.pos.distanceTo(s.pos);
+      if (d < Math.min(125, view * 1.2)) cands.push([d * 0.7 + 30, v]);
     }
     cands.sort((a, b) => a[0] - b[0]);
     const smoke = g.combat.clouds.length > 0;
@@ -437,8 +444,8 @@ export class BotBrain {
       let best = null, bd = 110 * (g.viewK ?? 1);
       for (const o of g.soldiers) {
         if (o.team === s.team || o.state !== 'alive') continue;
-        // Броневик с одним пулемётом не лезет на бронетехнику
-        if (o.inside && !tank.cfg.shell) continue;
+        // Броневик с одним пулемётом не лезет на бронетехнику; до самолёта танку не достать
+        if ((o.inside && !tank.cfg.shell) || (o.vehicle && o.vehicle.cfg.air)) continue;
         const tp = o.crew ? o.vehicle.pos : o.pos;
         const d = Math.hypot(tp.x - tank.pos.x, tp.z - tank.pos.z);
         if (d > bd) continue;
@@ -631,7 +638,7 @@ export class BotBrain {
       for (const o of g.soldiers) {
         if (o.team === s.team || o.state !== 'alive') continue;
         const armor = o.inside;
-        if (armor && !cfg.shell) continue;
+        if ((armor && !cfg.shell) || (o.vehicle && o.vehicle.cfg.air) || cfg.aa) { if (cfg.aa && Math.hypot(o.pos.x - ox, o.pos.z - oz) < 7 && !o.crew) close = true; continue; }
         const tp = o.crew ? o.vehicle.pos : o.pos;
         const d = Math.hypot(tp.x - ox, tp.z - oz);
         if (!o.crew && d < 7) close = true;
@@ -640,6 +647,16 @@ export class BotBrain {
         const sc = d * (armor ? 0.4 : 1) * (o === this.target ? 0.7 : 1);
         if (sc >= bs || !w.los(ox, oy, oz, tp.x, tp.y + (o.crew ? 1.4 : 1), tp.z)) continue;
         bs = sc; best = o;
+      }
+      // Зенитка и пулемёт — по самолётам и дирижаблю. Пулемётчик отвлекается на них, только когда рядом нет пехоты
+      if (cfg.aa || (!cfg.shell && !best)) {
+        const R = (cfg.aa ? 230 : 135) * (g.viewK ?? 1);
+        for (const v of g.vehicles) {
+          if (!v.alive || v.team === s.team || !(v.kind === 'airship' || (v.kind === 'plane' && v.flying))) continue;
+          const d = v.pos.distanceTo(gun.pos);
+          if (d > R + (v.kind === 'airship' ? 40 : 0) || d * 0.8 >= bs || !w.los(ox, oy + 0.4, oz, v.pos.x, v.pos.y, v.pos.z)) continue;
+          bs = d * 0.8; best = v;
+        }
       }
       if (best !== this.target) { this.errYaw = rand(-0.09, 0.09); this.reactT = rand(0.35, 0.8); }
       this.target = best;
@@ -654,6 +671,20 @@ export class BotBrain {
     ti.throttle = 0; ti.steer = 0; ti.fire = false; ti.mg = false;
     this.reactT -= dt;
     const t = this.target;
+    if (t && (t.kind === 'plane' || t.kind === 'airship')) {
+      if (!t.alive || (t.kind === 'plane' && !t.flying)) return;
+      // Упреждение: пока снаряд летит, самолёт уходит вперёд
+      const m = gun.muzzle(this._mz || (this._mz = gun.pos.clone())), D = t.pos.distanceTo(m), lead = cfg.aa ? D / cfg.shell.speed : 0, v = t.vel;
+      const dx = t.pos.x + (v ? v.x * lead : 0) - m.x, dy = t.pos.y + (v ? v.y * lead : 0) - m.y, dz = t.pos.z + (v ? v.z * lead : 0) - m.z, dh = Math.hypot(dx, dz);
+      this.wanderT -= dt;
+      if (!(this.wanderT > 0)) { this.wanderT = rand(0.3, 0.8); this.wy = rand(-1, 1) * g.diff.aimErr * DEG * 0.75; this.wp = rand(-1, 1) * g.diff.aimErr * DEG * 0.6; }
+      ti.aimYaw = yawTo(dx, dz) + this.wy; ti.aimPitch = Math.atan2(dy, dh) + this.wp;
+      const pt = clamp(ti.aimPitch - gun.pitch, cfg.pmin ?? -0.15, cfg.pmax ?? 0.4);
+      if (this.reactT > 0 || Math.abs(angleDiff(gun.turretYaw, ti.aimYaw)) > 0.07 || Math.abs(gun.gunPitch - pt) > 0.07 || ti.aimPitch - gun.pitch > (cfg.pmax ?? 0.4) + 0.03) return;
+      this.burstT = (this.burstT ?? rand(0.6, 1.4)) - dt;
+      if (this.burstT > 0) ti.fire = true; else if (this.burstT < -rand(0.5, 1)) this.burstT = rand(0.8, 1.8);
+      return;
+    }
     if (!t || t.state !== 'alive') return;
     // По технике и по чужому орудию пушка бьёт в корпус, по пехоте и расчёту пулемёт — в бойца
     const hull = t.inside || (t.crew && cfg.shell);
