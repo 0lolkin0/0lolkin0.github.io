@@ -1151,6 +1151,8 @@ export class World {
   bunker(st, y) {
     const C = this.C, w = st.w, d = st.d, h = 2.4, t = 0.55;
     const y0 = y - 0.35, conc = 0x8a8a82;
+    // Плита под полом: блиндаж может стоять над окопом — снизу это крытый проход, а не висящие стены
+    this.solid(w + 0.5, 0.36, d + 0.5, st.x, y - 0.32, st.z, st.yaw, 0x7d7d76, 'stone');
     // Передняя стена с амбразурой (локальная −Z смотрит на врага при yaw=0)
     const [fx, fz] = this.L(st, 0, -d / 2);
     this.solid(w, 1.2, t, fx, y0, fz, st.yaw, conc, 'stone');

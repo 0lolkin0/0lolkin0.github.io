@@ -65,7 +65,15 @@ function meanColor(d) {
 }
 // Карта крыш 300×300 м (её строит погода): накрыта ли точка сверху. Полтора метра запаса — на скаты самих крыш
 const ROOF_PARS = `uniform sampler2D uRoof;
-float roofed(vec3 p) { return max(abs(p.x), abs(p.z)) > 149.0 ? 0.0 : smoothstep(1.55, 2.1, texture2D(uRoof, p.xz / 300.0 + 0.5).r - p.y); }`;
+float roofTop(vec2 p) { return max(abs(p.x), abs(p.y)) > 149.0 ? -1e3 : texture2D(uRoof, p / 300.0 + 0.5).r; }
+float roofed(vec3 p) { return smoothstep(1.55, 2.1, roofTop(p.xz) - p.y); }`;
+// В доме неба не видно: рассеянный свет слабее и без синевы. Точка — на метр перед поверхностью, чтобы наружная стена не темнела
+const SHELTER = (p, n) => `#include <lights_fragment_maps>
+  {
+    float inK = smoothstep(0.3, 1.0, roofTop(${p}.xz + ${n}) - ${p}.y);
+    const vec3 inL = vec3(0.3, 0.45, 0.25), inC = vec3(0.86, 0.8, 0.71);
+    irradiance = mix(irradiance, dot(irradiance, inL) * inC, inK); iblIrradiance = mix(iblIrradiance, dot(iblIrradiance, inL) * inC, inK); radiance *= 1.0 - 0.5 * inK;
+  }`;
 // ---------- Менеджер ----------
 export class Gfx {
   // tex — детализация текстур: 0 — низкая, 1 — высокая, 2 — ультра (вдвое больше)
@@ -212,6 +220,7 @@ export class Gfx {
       tpAlt: this.alt(kind), tpMix: { value: new THREE.Vector2((this.theme === 'winter' && DUST_WINTER[kind]) || (TP_DUST[kind] ?? 0), TP_GRIME[kind] ?? 0).multiplyScalar(opts.strength ?? 1) },
       uDust: this.dust, uCloud: this.cloud, uNoise: { value: this.noise }, uGrit: { value: this.grit }, uRoof: this.roof,
     };
+    const inside = opts.key !== 'vm'; // у рук в кадре своя сцена и свой расчёт света
     m.defines = { TP_LOCAL: opts.local ? 1 : 0 };
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
@@ -219,7 +228,7 @@ export class Gfx {
         .replace('#include <common>', `#include <common>
           varying vec3 vTpPos; varying vec3 vTpN;
           #if TP_LOCAL == 1
-            attribute vec3 aPbr; varying vec3 vPbr; varying vec3 vTpX; varying vec3 vTpY; varying vec3 vTpZ; varying vec2 vTpW;
+            attribute vec3 aPbr; varying vec3 vPbr; varying vec3 vTpX; varying vec3 vTpY; varying vec3 vTpZ; varying vec3 vTpW;
           #endif`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
           vec4 tpW = vec4(transformed, 1.0);
@@ -230,7 +239,7 @@ export class Gfx {
               tpM = tpM * mat3(instanceMatrix); tpW = instanceMatrix * tpW;
             #endif
             vTpX = normalize(tpM[0]); vTpY = normalize(tpM[1]); vTpZ = normalize(tpM[2]);
-            vTpW = (modelMatrix * tpW).xz;
+            vTpW = (modelMatrix * tpW).xyz;
           #else
             vec3 tpN = objectNormal;
             #ifdef USE_INSTANCING
@@ -244,7 +253,7 @@ export class Gfx {
           uniform sampler2D tpMap; uniform sampler2D uGrit; uniform float tpScale; uniform float tpStrength; uniform float tpBump; uniform vec4 tpAlt; uniform vec2 tpMix; uniform vec4 uDust;
           varying vec3 vTpPos; varying vec3 vTpN;
           #if TP_LOCAL == 1
-            varying vec3 vPbr; varying vec3 vTpX; varying vec3 vTpY; varying vec3 vTpZ; varying vec2 vTpW;
+            varying vec3 vPbr; varying vec3 vTpX; varying vec3 vTpY; varying vec3 vTpZ; varying vec3 vTpW;
           #endif
           ${CLOUD_PARS}
           vec3 tpFlat(vec3 s) { return s / sqrt(max(0.12, 1.0 - dot(s, s))); }`)
@@ -321,9 +330,10 @@ export class Gfx {
           #if TP_LOCAL == 1
             metalnessFactor = max(metalnessFactor, vPbr.x);
           #endif`)
-        .replace('#include <lights_fragment_end>', CLOUD_APPLY(opts.local ? 'vTpW' : 'vTpPos.xz'));
+        .replace('#include <lights_fragment_end>', CLOUD_APPLY(opts.local ? 'vTpW.xz' : 'vTpPos.xz'));
+      if (inside && this.q >= 1) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', opts.local ? SHELTER('vTpW', 'vec2(0.0)') : SHELTER('vTpPos', 'normalize(vTpN).xz * 0.9'));
     };
-    m.customProgramCacheKey = () => 'tp' + (opts.local ? 'L' : 'W');
+    m.customProgramCacheKey = () => 'tp' + (opts.local ? 'L' : 'W') + (inside && this.q >= 1 ? 'i' : '');
     if (!opts.unique) this.mats[key] = m;
     return this.track(m, () => { m.defines.TP_BUMP = this.q >= 1 && opts.bump !== 0 && kind !== 'leaves' ? 1 : 0; m.defines.TP_HQ = this.q >= 2 ? 1 : 0; m.defines.CLOUDS = this.q >= 1 ? 1 : 0; });
   }
@@ -463,8 +473,9 @@ export class Gfx {
           #endif`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(dot(bw, uRough) * mix(1.08, 0.86, tLum), 0.16, gWet) + gPeb * 0.3, 0.05, 1.0);')
         .replace('#include <lights_fragment_end>', CLOUD_APPLY('vGround.xz'));
+      if (this.q >= 1) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', SHELTER('vGround', 'vec2(0.0)'));
     };
-    m.customProgramCacheKey = () => 'ground';
+    m.customProgramCacheKey = () => 'ground' + (this.q >= 1 ? 'i' : '');
     return this.track(m, () => { m.defines.TERRAIN_N = this.q >= 1 ? 1 : 0; m.defines.TERRAIN_HQ = this.q >= 2 ? 1 : 0; m.defines.CLOUDS = this.q >= 1 ? 1 : 0; });
   }
 }

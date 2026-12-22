@@ -27,7 +27,7 @@ void main() {
   w.xz += vec2(sin(uTime * 0.9 + ph * 97.0), cos(uTime * 0.7 + ph * 131.0)) * uShape.w;
   #if KIND == 1
     float t = uTime * (2.4 + ph) + ph * 10.0, cyc = floor(t); t -= cyc;
-    if (low) { w.xz = fract(aSeed.xy + cyc * vec2(0.618, 0.414)) * uBox.xz; wd = 0.01 + 0.045 * t; lift = wd * 0.6; al *= (1.0 - t) * 1.7 * uLow; vel = vec3(0.0); }
+    if (low) { w.xz = fract(aSeed.xy + cyc * vec2(0.618, 0.414)) * uBox.xz; wd = 0.007 + 0.026 * t; lift = wd * 0.7; al *= (1.0 - t) * 1.9 * uLow; vel = vec3(0.0); }
   #else
     if (low) { lift = 0.03 + 0.4 * ph * ph; wd *= 2.6; len = 0.7 + 1.2 * aSeed.w; al *= 0.3 * uLow; vel.y = 0.0; }
   #endif

@@ -221,7 +221,7 @@ export class Plane {
     add(G.body, [0, 0, 0]);
     this.prop = add(G.prop, NOSE[team]); this.pilot = add(G.pilot, SEAT[team]);
     // Размытый круг винта на оборотах
-    this.disc = new THREE.Mesh(new THREE.RingGeometry(0.14, 1.36, 36, 1), new THREE.MeshBasicMaterial({ color: 0x2c2620, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false }));
+    this.disc = new THREE.Mesh(DISC, DISC_MAT);
     this.disc.position.set(NOSE[team][0], NOSE[team][1], NOSE[team][2] - 0.05); this.disc.layers.set(LAYER_NO_GBUFFER);
     this.root.add(this.disc);
     this.racks = [-0.55, 0.55, 0].map((x) => add(G.bomb, [x * 1.5, team ? -0.74 : -0.62, -0.55]));
@@ -581,8 +581,12 @@ function chuteGeo() {
   return b.build();
 }
 const _E = new THREE.Euler(), _V = new THREE.Vector3(), CAP = 8;
+// Круг винта виден только на оборотах — без образца в сцене его шейдер собирался бы посреди боя, на первом взлёте
+const DISC = new THREE.RingGeometry(0.14, 1.36, 36, 1);
+const DISC_MAT = new THREE.MeshBasicMaterial({ color: 0x2c2620, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false });
 export class Chutes {
   constructor(scene, gfx) {
+    const probe = new THREE.Mesh(DISC, DISC_MAT); probe.visible = false; scene.add(probe);
     this.mesh = new THREE.InstancedMesh(chuteGeo(), gfx.silk(), CAP);
     this.mesh.castShadow = true; this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.visible = false; this.mesh.name = 'chutes';
     scene.add(this.mesh);
