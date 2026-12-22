@@ -58,6 +58,10 @@ export function needsPost(o) {
 export const LAYER_NO_GBUFFER = 1, LAYER_FOLIAGE = 2;
 
 // ---------- Шейдеры ----------
+// Не-число или бесконечность в одной точке после размытия закрывает чёрным весь экран: у видеокарт это честные NaN и Inf,
+// и свечение разносит их по кадру. Поэтому проходы, которые смешивают соседние точки, читают кадр через safe()
+const SAFE = `vec3 safe(vec3 c) { return isnan(c.r + c.g + c.b) ? vec3(0.0) : clamp(c, 0.0, 1000.0); }
+`;
 const VS = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const DEPTH_HELPERS = `
 #include <packing>
@@ -144,7 +148,7 @@ const SSRShader = {
       vec3 wr = normalize((uCamWorld * vec4(R, 0.0)).xyz);
       vec3 sky = mix(uSkyHor, uSkyTop, clamp(wr.y * 1.6, 0.0, 1.0));
       vec3 refl = mix(sky, hit, found);
-      float fres = 0.03 + 0.97 * pow(1.0 - max(dot(-V, nn), 0.0), 5.0);
+      float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(-V, nn), 0.0, 1.0), 5.0);
       float k = puddle * mix(0.35, 0.85, fres) + wetAll * fres;
       vec3 base = col.rgb * mix(1.0, 0.55, puddle);
       gl_FragColor = vec4(mix(base, refl, clamp(k, 0.0, 0.9)), col.a);
@@ -193,7 +197,7 @@ const GodRaysShader = {
         if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
         float sky = step(0.99999, texture2D(tDepth, uv).x);
         float l = dot(texture2D(tDiffuse, uv).rgb, vec3(0.299, 0.587, 0.114));
-        acc += sky * smoothstep(0.3, 1.4, l) * illum;
+        if (l > 0.3) acc += sky * smoothstep(0.3, 1.4, l) * illum;
         illum *= 0.968;
       }
       acc /= 56.0;
@@ -229,6 +233,7 @@ const DofShader = {
     uniform sampler2D tDiffuse; uniform float uAmount, uMaxPx; uniform vec2 uTexel;
     varying vec2 vUv;
     ${DEPTH_HELPERS}
+    ${SAFE}
     float linZ(vec2 uv) { return -viewZFrom(min(depthAt(uv), 0.9999)); }
     float cocAt(float z, float fd) { float n = min(3.2, fd * 0.6); return 1.0 - smoothstep(n * 0.3, n, z); }
     void main() {
@@ -238,13 +243,13 @@ const DofShader = {
       float coc = cocAt(linZ(vUv), fd) * uAmount;
       if (coc < 0.03) { gl_FragColor = col; return; }
       float rad = coc * uMaxPx;
-      vec3 acc = col.rgb; float w = 1.0;
+      vec3 acc = safe(col.rgb); float w = 1.0;
       for (int i = 0; i < 24; i++) {
         float fi = float(i) + 0.5;
         float r = sqrt(fi / 24.0) * rad, a = fi * 2.39996;
         vec2 o = vec2(cos(a), sin(a)) * r * uTexel;
         float sw = mix(0.2, 1.0, cocAt(linZ(vUv + o), fd));
-        acc += texture2D(tDiffuse, vUv + o).rgb * sw; w += sw;
+        acc += safe(texture2D(tDiffuse, vUv + o).rgb) * sw; w += sw;
       }
       gl_FragColor = vec4(acc / w, col.a);
     }`,
@@ -280,7 +285,7 @@ const GradeShader = {
       c.rgb = mix(c.rgb, vec3(l * 0.9, l * 0.15, l * 0.1), uDamage * smoothstep(0.1, 0.7, length(d)));
       float n = fract(sin(dot(vUv * vec2(12.9898, 78.233) + fract(uTime) * 17.0, vec2(1.0, 1.7))) * 43758.5453);
       c.rgb += (n - 0.5) * uGrain;
-      gl_FragColor = c;
+      gl_FragColor = vec4(c.rgb, 1.0); // холст всегда непрозрачный: сквозь него не должен просвечивать фон страницы
     }`,
 };
 
@@ -406,9 +411,13 @@ export class Post {
       // Свечение считаем в половинном разрешении — его всё равно размывают
       const bs = this.bloom.setSize.bind(this.bloom);
       this.bloom.setSize = (w, h) => bs(Math.max(64, Math.round(w * 0.5)), Math.max(64, Math.round(h * 0.5)));
+      const hp = this.bloom.materialHighPassFilter;
+      hp.fragmentShader = SAFE + hp.fragmentShader.replace('texture2D( tDiffuse, vUv );', '$& texel.rgb = safe( texel.rgb );');
       add(this.bloom);
     }
-    add(new OutputPass());
+    const op = add(new OutputPass()).material;
+    // Соседей этот проход не читает: достаточно не пустить бесконечность в тональную кривую (inf / inf — тоже не-число)
+    op.fragmentShader = op.fragmentShader.replace('texture2D( tDiffuse, vUv );', '$& gl_FragColor.rgb = clamp( gl_FragColor.rgb, 0.0, 1000.0 );');
     this.grade = add(shaderPass(GradeShader));
     const g = this.grade.uniforms;
     g.uSharp.value = o.sharpen || 0;

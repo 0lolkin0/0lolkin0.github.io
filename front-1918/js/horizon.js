@@ -109,7 +109,8 @@ void main() {
     gl_FragColor = vec4(vec3(1.0, 0.66, 0.36) * g, 0.0);
     return;
   }
-  float v = vUv.y, w = 0.07 + 0.36 * pow(v, 0.7);
+  // На краю полигона при сглаживании MSAA uv чуть выходит за 0..1, а степень от отрицательного числа на видеокарте — не-число
+  float v = clamp(vUv.y, 0.0, 1.0), w = 0.07 + 0.36 * pow(v, 0.7);
   vec2 np = vec2(vUv.x * 0.42 + vK.x, v * 0.62 - uTime * 0.008);
   vec4 a = texture2D(uNoise, np), b = texture2D(uNoise, np * 2.6 + vec2(0.31, -uTime * 0.012));
   float n = a.r * 0.62 + b.g * 0.38, x = (vUv.x - 0.5 + (a.b - 0.5) * 0.22 * v) / w;

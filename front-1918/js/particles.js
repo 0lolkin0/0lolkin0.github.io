@@ -129,7 +129,7 @@ void main() {
   if (iMisc.w > 0.0) {
     // Летящий ком: спрайт вытянут вдоль скорости
     vec3 v = mat3(viewMatrix) * iVel.xyz; float l = length(v.xy);
-    a = atan(v.y, v.x); h = vec2(max(0.25, l / max(length(v), 1e-3)), iMisc.w);
+    a = l > 1e-5 ? atan(v.y, v.x) : 0.0; h = vec2(max(0.25, l / max(length(v), 1e-3)), iMisc.w);
   }
   float cs = cos(a), sn = sin(a);
   vec2 p = q * h * iPos.w;

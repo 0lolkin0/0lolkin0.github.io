@@ -121,7 +121,7 @@ const SKIN_PARS = `#include <common>
   uniform vec4 uBurn; uniform vec3 uBand; uniform vec3 uMarkA; uniform vec3 uMarkB; uniform vec3 uBelly; uniform float uSide;`;
 const SKIN_FS = `#include <alphatest_fragment>
   {
-    vec3 pw = fwidth(vTpPos); float px = max(pw.x, max(pw.y, pw.z)) + 1e-4, z = vTpPos.z, ar = length(vTpPos.xy) + 1e-3, a01 = atan(vTpPos.y, vTpPos.x) / 6.2831853 + 0.5;
+    vec3 pw = fwidth(vTpPos); float px = max(pw.x, max(pw.y, pw.z)) + 1e-4, z = vTpPos.z, ar = length(vTpPos.xy) + 1e-3, a01 = atan(vTpPos.y, vTpPos.x + 1e-5) / 6.2831853 + 0.5;
     float onHull = step(0.7, dot(normalize(vTpN.xy + 1e-4), vTpPos.xy / ar));
     vec4 sn = texture2D(uNoise, vec2(z * 0.043, vTpPos.y * 0.012));
     // Сквозь ткань проступают шпангоуты и продольные балки, между ними она чуть провисает
