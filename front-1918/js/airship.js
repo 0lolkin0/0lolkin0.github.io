@@ -215,6 +215,13 @@ export class AirshipModel {
     this.root.visible = this.skin.visible = this.body.visible = true; this.frame.visible = false; this.frame.scale.set(1, 1, 1);
     for (const o of this.root.children) if (o !== this.frame) o.visible = true;
   }
+  // На заставке медленно плывёт над полем в правой части кадра, где его не закрывает меню
+  cruise(cam, t, dt) {
+    if (!this.root.visible) this.show();
+    const l = Math.hypot(cam.x, cam.z) || 1, fx = -cam.x / l, fz = -cam.z / l, k = 90 + 12 * Math.sin(t * 0.06), d = 128, r = this.root;
+    r.position.set(cam.x + fx * d - fz * k, 84 + Math.sin(t * 0.4) * 1.2, cam.z + fz * d + fx * k); r.rotation.set(Math.sin(t * 0.3) * 0.015, Math.atan2(-fx, -fz) + 1.05 + 0.15 * Math.sin(t * 0.05), 0.03);
+    for (const p of this.props) p.rotation.z += dt * 21;
+  }
 }
 
 // ---------- Машина ----------
@@ -258,7 +265,7 @@ export class Airship {
       const z = rand(-20, 20), a = rand(0.3, 2.8), r = radiusAt(z); this.at(Math.cos(a) * r, Math.sin(a) * r, z, _v);
       g.effects.smokePuff(_v.x, _v.y, _v.z, 2.4, true); if (hurt > 0.65) g.effects.fire(_v.x, _v.y, _v.z, 1.8);
     }
-    if ((this.humT -= dt) <= 0) { this.humT = 0.12; g.audio.drone(this.team, 1, this.pos.x, this.pos.y - 7, this.pos.z); }
+    if ((this.humT -= dt) <= 0) { this.humT = 0.12; g.audio.drone(this.team, g.state === 'end' ? 0 : 1, this.pos.x, this.pos.y - 7, this.pos.z); }
     this.sync(dt);
   }
   fly(dt) {

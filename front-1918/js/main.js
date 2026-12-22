@@ -1879,6 +1879,7 @@ class Game {
       this.effects.update(dt, this.camera.position);
       this.world.update(dt);
       for (const pl of this.planes) pl.update(dt);
+      this.ships[0].cruise(this.camera.position, (this.menuT = (this.menuT || 0) + dt), dt);
       for (const fo of this.flagObjs) this.waveCloth(fo.cloth, now / 1000);
       this.render(false);
       return;
