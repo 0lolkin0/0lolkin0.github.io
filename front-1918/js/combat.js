@@ -56,6 +56,8 @@ export class Combat {
     this.fires = [];
     this.geos = {};
     this.mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.1 });
+    // Образец за кадром: шейдер гранат и снарядов собирается вместе с картой, а не при первом броске
+    const probe = new THREE.Mesh(new THREE.BoxGeometry(), this.mat); probe.visible = false; game.scene.add(probe);
     this.lastWhiz = 0;
   }
   geo(key, fn) { return this.geos[key] || (this.geos[key] = fn()); }

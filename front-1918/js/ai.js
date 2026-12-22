@@ -677,7 +677,7 @@ export class BotBrain {
       if (cfg.aa || (!cfg.shell && !best)) {
         const R = (cfg.aa ? 230 : 135) * (g.viewK ?? 1);
         for (const v of g.vehicles) {
-          if (!v.alive || v.team === s.team || !(v.kind === 'airship' || (v.kind === 'plane' && v.flying))) continue;
+          if (!v.alive || v.crashing || v.team === s.team || !(v.kind === 'airship' || (v.kind === 'plane' && v.flying))) continue;
           const d = v.pos.distanceTo(gun.pos);
           if (d > R + (v.kind === 'airship' ? 40 : 0) || d * 0.8 >= bs || !w.los(ox, oy + 0.4, oz, v.pos.x, v.pos.y, v.pos.z)) continue;
           bs = d * 0.8; best = v;
@@ -697,7 +697,7 @@ export class BotBrain {
     this.reactT -= dt;
     const t = this.target;
     if (t && (t.kind === 'plane' || t.kind === 'airship')) {
-      if (!t.alive || (t.kind === 'plane' && !t.flying)) return;
+      if (!t.alive || t.crashing || (t.kind === 'plane' && !t.flying)) return;
       // Упреждение: пока снаряд летит, самолёт уходит вперёд
       const m = gun.muzzle(this._mz || (this._mz = gun.pos.clone())), D = t.pos.distanceTo(m), lead = cfg.aa ? D / cfg.shell.speed : 0, v = t.vel;
       const dx = t.pos.x + (v ? v.x * lead : 0) - m.x, dy = t.pos.y + (v ? v.y * lead : 0) - m.y, dz = t.pos.z + (v ? v.z * lead : 0) - m.z, dh = Math.hypot(dx, dz);

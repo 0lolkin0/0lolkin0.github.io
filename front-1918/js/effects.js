@@ -74,6 +74,7 @@ class Tracers {
 }
 
 const COL = (h) => new THREE.Color(h);
+const SPOT = {}; // вместо костра свет держит луч прожектора
 const C = {
   soot: COL(0x35302b), smoke: COL(0x5a544d), smokeL: COL(0x9a958c), dirt: COL(0x4a3a2a), dirtL: COL(0x7a6650),
   snow: COL(0xdfe6ee), snowD: COL(0x8f8a85), dirtP: COL(0x6e5d4a), stone: COL(0x9a958c), wood: COL(0x8a6a48), spark: COL(0xffd890), blood: COL(0x7a1010), flash: COL(0xffe0a0),
@@ -176,7 +177,7 @@ export class Effects {
     this.world = null;
     this.weather = T.weather ? new Weather(T.weather, quality, T) : null;
     if (this.weather) scene.add(this.weather.obj);
-    this.emitters = []; this.fires = [];
+    this.emitters = []; this.fires = []; this.spot = null; // spot — где сейчас луч прожектора
     // Ночной свет: ближний костёр и осветительная ракета. Источники постоянные — иначе шейдеры пересобирались бы в бою
     this.star = null; this.starT = rand(4, 9); this.starK = 0; this.onStar = null;
     if (this.night) {
@@ -186,24 +187,33 @@ export class Effects {
   }
   // Костры у точек: ночью горят и освещают всё вокруг, днём чуть дымят
   burn(dt, cam) {
-    let best = null, bd = 80 * 80;
+    let best = null, bd = 80 * 80, out = false;
     for (const f of this.fires) {
+      if (f.s && (f.t -= dt) <= 0) { out = true; continue; } // догорело
       const dx = f.x - cam.x, dz = f.z - cam.z, d2 = dx * dx + dz * dz;
       if (d2 > 160 * 160) continue;
       if (d2 < bd) { bd = d2; best = f; }
-      f.acc = (f.acc || 0) + dt * (this.night ? (d2 < 3600 ? 15 : 7) : d2 < 6400 ? 5 : 0);
-      while (f.acc > 1) { f.acc -= 1; if (this.night) this.fire(f.x, f.y + 0.3, f.z, 0.5, false); else this.thread(f.x, f.y + 0.45, f.z); }
+      f.acc = (f.acc || 0) + dt * (f.s ? 13 : this.night ? (d2 < 3600 ? 15 : 7) : d2 < 6400 ? 5 : 0);
+      while (f.acc > 1) { f.acc -= 1; if (f.s) this.fire(f.x + rand(-1, 1) * f.s, f.y + 0.3, f.z + rand(-1, 1) * f.s, f.s * Math.min(1, 0.4 + f.t / 30)); else if (this.night) this.fire(f.x, f.y + 0.3, f.z, 0.5, false); else this.thread(f.x, f.y + 0.45, f.z); }
     }
-    const L = this.fireL;
+    if (out) this.fires = this.fires.filter((f) => !f.s || f.t > 0);
+    const L = this.fireL, S = this.spot;
     if (!L) return;
+    if (S && (S.x - cam.x) ** 2 + (S.z - cam.z) ** 2 < Math.min(bd, 2500)) best = SPOT;
     // К другому костру свет переходит через темноту, а не прыжком
     if (best !== this.fireAt) { this.fireK = Math.max(0, this.fireK - dt * 3); if (this.fireK === 0) this.fireAt = best; } else this.fireK = Math.min(1, this.fireK + dt * 3);
     const f = this.fireAt;
-    if (!f) { L.intensity = 0; return; }
+    if (!f || (f === SPOT && !S)) { L.intensity = 0; return; }
+    if (f === SPOT) { L.color.setHex(0xdfeaff); L.distance = 17; L.position.set(S.x, S.y, S.z); L.intensity = 60 * this.fireK; return; }
+    L.color.setHex(0xff8a3c); L.distance = 34;
     const t = (this.burnT = (this.burnT || 0) + dt);
     L.position.set(f.x + Math.sin(t * 9) * 0.06, f.y + 1.05 + Math.sin(t * 13) * 0.05, f.z);
     L.intensity = 17 * this.fireK * (0.86 + 0.09 * Math.sin(t * 11.3) + 0.07 * Math.sin(t * 23.7 + 1.3));
   }
+  // Столб чёрного дыма над остовом: поднимается высоко, ширится и клонится по ветру
+  column(x, y, z, s) { this.fx.spawn(PUFF, x + rand(-0.3, 0.3) * s, y, z + rand(-0.3, 0.3) * s, rand(-0.25, 0.25), rand(2, 3.1), rand(-0.25, 0.25), rand(0.9, 1.4) * s, 2.4, rand(7, 11), C.soot, 0.4, -0.1, 0.1); }
+  // Горящий лоскут: падает, кувыркаясь, и гаснет
+  ember(x, y, z) { this.fx.spawn(DOT, x, y, z, rand(-2.5, 2.5), rand(-3, 1), rand(-2.5, 2.5), rand(0.25, 0.6), -0.15, rand(2, 4.5), C.spark, 1, 2.2, 0.5, -1); }
   // Тонкая струйка дыма: угли костра, труба полевой кухни
   thread(x, y, z) { this.fx.spawn(WISP, x + rand(-0.06, 0.06), y, z + rand(-0.06, 0.06), rand(-0.08, 0.08), rand(0.8, 1.15), rand(-0.08, 0.08), rand(0.26, 0.4), 3.2, rand(2.6, 4.2), C.smokeL, 0.2, -0.03, 0.15); }
   // Осветительная ракета: взлетает над полем, раскрывает парашют и долго опускается, заливая землю белым светом
@@ -456,7 +466,7 @@ export class Effects {
       } else L.l.intensity = 0;
     }
     if (this.weather) this.weather.update(dt);
-    if (this.fires.length) this.burn(dt, cam);
+    if (this.fires.length || this.spot || this.fireAt) this.burn(dt, cam);
     if (this.starL) this.starShell(dt, cam);
     // Песчаная буря: по ветру несутся полупрозрачные полотнища пыли
     if (this.veil > 0.02 && this.world) {
@@ -468,8 +478,8 @@ export class Effects {
       }
     }
     for (const e of this.emitters) {
-      e.acc = (e.acc || 0) + dt * e.rate;
-      while (e.acc > 1) { e.acc -= 1; if (e.thin) this.thread(e.x, e.y, e.z); else this.smokePuff(e.x, e.y, e.z, e.size || 1, true); }
+      e.acc = (e.acc || 0) + dt * e.rate * (e.tall ? 1.7 * this.k : 1);
+      while (e.acc > 1) { e.acc -= 1; if (e.thin) this.thread(e.x, e.y, e.z); else if (e.tall) this.column(e.x, e.y, e.z, e.size || 1); else this.smokePuff(e.x, e.y, e.z, e.size || 1, true); }
     }
   }
 }

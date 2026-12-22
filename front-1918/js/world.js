@@ -1227,7 +1227,7 @@ export class World {
     const [tx, tz] = this.L(st, 0, 0.6);
     this.sb.box(1.6, 0.9, 1.8, tx, y + 2.2, tz, rust, (st.yaw || 0) + 0.4, 0, 0.3);
     this.addBox(st.x, st.z, y, y + 2.4, 2.0, 3.3, st.yaw || 0, 'metal');
-    this.smokers.push({ x: st.x, y: y + 2.4, z: st.z, rate: 1.8 });
+    this.smokers.push({ x: st.x, y: y + 2.4, z: st.z, rate: 1.8, tall: true });
   }
 
   // Доски в окопах и мешки на брустверах

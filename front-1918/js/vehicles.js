@@ -1,6 +1,6 @@
-// Техника: лёгкий и тяжёлый танки, броневик, зенитка, дирижабль поддержки для отстающей стороны и бипланы для атмосферы
+// Техника: лёгкий и тяжёлый танки, броневик, зенитка и бипланы для атмосферы
 import * as THREE from './three.module.min.js';
-import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, dirFromYawPitch, raySphere, smoothstep, pbr, mend } from './util.js';
+import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, pbr, mend } from './util.js';
 import { TEAMS } from './config.js';
 import { profile, lathe, latheZ, capsule } from './models.js';
 import { PLAY, bagGeo } from './world.js';
@@ -445,7 +445,7 @@ export class Tank {
     const fx = this.game.effects;
     this.smokeL = level;
     if (this.emitter) { fx.emitters.splice(fx.emitters.indexOf(this.emitter), 1); this.emitter = null; }
-    if (level > 0) { this.emitter = { x: 0, y: 0, z: 0, rate: level, size: 1 }; fx.emitters.push(this.emitter); }
+    if (level > 0) { this.emitter = { x: 0, y: 0, z: 0, rate: level, size: 1, tall: !this.alive }; fx.emitters.push(this.emitter); }
   }
   // Чтобы бот с противотанковым ружьём мог целиться в технику как в обычную цель
   get state() { return this.alive ? 'alive' : 'dead'; }
@@ -690,148 +690,6 @@ export class Tank {
     }
     g.combat.explode(this.pos.x, this.pos.y + 1, this.pos.z, cfg.static ? 4 : 6, cfg.static ? 60 : 80, attacker, 'tank', 0);
     if (g.player && g.player.team === team && !cfg.static) g.hud.announce('Наш ' + cfg.name.toLowerCase() + ' уничтожен', false);
-  }
-}
-
-// ---------- Дирижабль ----------
-function airshipGeo(team) {
-  const T = TEAMS[team];
-  const b = new GeoBuilder();
-  b.sphere(1, 0, 0, 0, 0x8e8b82, 8, 7.5, 30, 2, 0.04);
-  for (const z of [-14, -4, 6, 16]) b.cyl(7.6 * Math.sqrt(1 - (z / 30) ** 2), 7.6 * Math.sqrt(1 - (z / 30) ** 2), 0.4, 14, 0, 0, z, 0x77746c, Math.PI / 2, 0, 0, 0.02);
-  b.box(2.2, 2.0, 12, 0, -8.5, 2, 0x5a5348);
-  b.box(0.3, 1.5, 0.3, 0, -7.3, -2, 0x3a3630);
-  b.box(0.3, 1.5, 0.3, 0, -7.3, 6, 0x3a3630);
-  for (const s of [-1, 1]) {
-    b.box(1.0, 1.0, 2.6, s * 4.5, -6.6, 6, 0x4a463e);
-  }
-  b.box(0.3, 9, 6, 0, 0, 27, 0x6d6a62);
-  b.box(13, 0.3, 6, 0, 0, 27, 0x6d6a62);
-  b.box(8.3, 0.6, 3, 0, 4.5, -10, T.banner);
-  b.box(8.3, 0.6, 3, 0, 4.5, 14, T.banner);
-  return b.build();
-}
-
-export class Airship {
-  constructor(game, team) {
-    this.game = game;
-    this.team = team;
-    this.kind = 'airship';
-    this.maxHp = 5200;
-    this.hp = this.maxHp;
-    this.alive = true;
-    this.crashing = false;
-    const hq = game.world.def.hq[team];
-    this.pos = new THREE.Vector3(hq.x + rand(-40, 40), 95, hq.z + (team === 0 ? 40 : -40));
-    this.yaw = hq.yaw;
-    this.mesh = new THREE.Mesh(airshipGeo(team), game.gfx.triplanar('cloth', { local: true, scale: 0.25, roughness: 0.9 }));
-    this.mesh.castShadow = true;
-    game.scene.add(this.mesh);
-    this.bombCd = 0;
-    this.gunCd = [0, 0, 0];
-    this.crashT = 0;
-    this.target = null;
-    this.sync();
-  }
-  sync() {
-    this.mesh.position.copy(this.pos);
-    this.mesh.rotation.set(-this.crashT * 0.05, this.yaw, this.crashT * 0.03, 'YXZ');
-  }
-  update(dt) {
-    const g = this.game, w = g.world;
-    if (this.crashing) {
-      this.crashT += dt;
-      this.pos.y -= dt * (3 + this.crashT * 2.2);
-      this.pos.x += -Math.sin(this.yaw) * 4 * dt; this.pos.z += -Math.cos(this.yaw) * 4 * dt;
-      for (let i = 0; i < 3; i++) g.effects.fire(this.pos.x + rand(-6, 6), this.pos.y + rand(-3, 5), this.pos.z + rand(-20, 20), 3);
-      if (Math.random() < dt * 8) g.effects.smokePuff(this.pos.x + rand(-6, 6), this.pos.y, this.pos.z + rand(-20, 20), 3, true);
-      if (this.pos.y < w.height(this.pos.x, this.pos.z) + 4) {
-        g.combat.explode(this.pos.x, this.pos.y, this.pos.z, 18, 220, this.killer, 'airship', 600, 2.5, -1);
-        for (let i = 0; i < 4; i++) g.effects.explosion(this.pos.x + rand(-10, 10), this.pos.y, this.pos.z + rand(-25, 25), 2.2);
-        g.scene.remove(this.mesh);
-        this.alive = false;
-      }
-      this.sync();
-      return;
-    }
-    // Цель — вражеский флаг (или центр)
-    let best = null, bd = Infinity;
-    for (const f of g.activeFlags) {
-      if (f.owner === this.team) continue;
-      const d = Math.hypot(f.x - this.pos.x, f.z - this.pos.z) + (f.owner === -1 ? 60 : 0);
-      if (d < bd) { bd = d; best = f; }
-    }
-    const tx = best ? best.x : 0, tz = best ? best.z : 0;
-    const dx = tx - this.pos.x, dz = tz - this.pos.z;
-    const dist = Math.hypot(dx, dz);
-    const want = Math.atan2(-dx, -dz);
-    const turn = dist < 35 ? 0.05 : 0.16;
-    this.yaw += clamp(angleDiff(this.yaw, want), -turn * dt, turn * dt);
-    const sp = 8.5;
-    this.pos.x += -Math.sin(this.yaw) * sp * dt;
-    this.pos.z += -Math.cos(this.yaw) * sp * dt;
-    this.pos.x = clamp(this.pos.x, -PLAY - 20, PLAY + 20); this.pos.z = clamp(this.pos.z, -PLAY - 20, PLAY + 20);
-    this.pos.y = lerp(this.pos.y, Math.max(85, w.height(this.pos.x, this.pos.z) + 75), dt * 0.3);
-    // Бомбы над целью
-    this.bombCd -= dt;
-    if (best && dist < 26 && this.bombCd <= 0) {
-      this.bombCd = 0.55;
-      g.combat.spawnBomb(this, this.pos.x + rand(-4, 4), this.pos.y - 9, this.pos.z + rand(-8, 8));
-    }
-    // Бортовые пулемёты
-    const guns = [[0, -9.5, 8], [4.5, -6.6, 6], [-4.5, -6.6, 6]];
-    for (let i = 0; i < 3; i++) {
-      this.gunCd[i] -= dt;
-      if (this.gunCd[i] > 0) continue;
-      this.gunCd[i] = 0.14;
-      const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
-      const [lx, ly, lz] = guns[i];
-      const gx = this.pos.x + lx * c + lz * s, gy = this.pos.y + ly, gz = this.pos.z - lx * s + lz * c;
-      let tgt = null, td = 115;
-      for (const so of g.soldiers) {
-        if (so.team === this.team || so.state !== 'alive' || so.crew) continue;
-        const d = Math.hypot(so.pos.x - gx, so.pos.y - gy, so.pos.z - gz);
-        if (d < td) { td = d; tgt = so; }
-      }
-      if (!tgt) { this.gunCd[i] = 0.6; continue; }
-      if (!w.los(gx, gy, gz, tgt.pos.x, tgt.pos.y + 1.2, tgt.pos.z)) { this.gunCd[i] = 0.5; continue; }
-      _d.set(tgt.pos.x - gx, tgt.pos.y + 1.1 - gy, tgt.pos.z - gz).normalize();
-      const sp2 = 3.2 * DEG;
-      _d.x += rand(-sp2, sp2); _d.y += rand(-sp2, sp2); _d.z += rand(-sp2, sp2);
-      _d.normalize();
-      g.combat.mgShot(null, this, _v.set(gx, gy, gz), _d, 13, 160);
-      g.audio.shot('aa', gx, gy, gz, false);
-    }
-    this.sync();
-  }
-  rayHit(ox, oy, oz, dx, dy, dz, maxT) {
-    // Эллипсоид 8 × 7.5 × 30 вдоль курса
-    const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
-    const rx = ox - this.pos.x, ry = oy - this.pos.y, rz = oz - this.pos.z;
-    const lx = (rx * c - rz * s) / 8, ly = ry / 7.5, lz = (rx * s + rz * c) / 30;
-    let ldx = (dx * c - dz * s) / 8, ldy = dy / 7.5, ldz = (dx * s + dz * c) / 30;
-    const L = Math.hypot(ldx, ldy, ldz);
-    ldx /= L; ldy /= L; ldz /= L;
-    const t = raySphere(lx, ly, lz, ldx, ldy, ldz, 0, 0, 0, 1);
-    if (t < 0) return -1;
-    const tw = t / L;
-    return tw <= maxT ? tw : -1;
-  }
-  damage(amount, attacker) {
-    if (this.crashing) return;
-    const g = this.game;
-    amount = Math.min(amount, this.hp);
-    this.hp -= amount;
-    if (attacker && attacker.isPlayer) g.hud.hitMarker(false, false, true);
-    if (attacker && attacker.team !== this.team) g.addScore(attacker, Math.max(1, Math.round(amount / 25)), null);
-    if (this.hp <= 0) {
-      this.crashing = true;
-      this.killer = attacker;
-      if (attacker && attacker.team !== this.team) { g.addScore(attacker, 800, 'Дирижабль сбит'); attacker.stats.veh++; }
-      g.hud.announce(this.team === g.player.team ? 'Наш дирижабль сбит!' : 'Вражеский дирижабль сбит!', this.team !== g.player.team);
-      g.audio.explosion(this.pos.x, this.pos.y, this.pos.z, 2);
-      g.effects.airburst(this.pos.x, this.pos.y, this.pos.z);
-    }
   }
 }
 

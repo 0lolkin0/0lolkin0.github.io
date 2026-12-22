@@ -7,7 +7,8 @@ import { GameAudio } from './audio.js';
 import { Soldier } from './soldier.js';
 import { SoldierRenderer } from './troops.js';
 import { BotBrain } from './ai.js';
-import { Tank, Airship, Biplane } from './vehicles.js';
+import { Tank, Biplane } from './vehicles.js';
+import { Airship, AirshipModel } from './airship.js';
 import { Plane, Chutes } from './aircraft.js';
 import { Combat } from './combat.js';
 import { ViewModel } from './viewmodel.js';
@@ -377,6 +378,7 @@ class Game {
     this.flagObjs = this.world.def.flags.map((f, i) => this.makeFlag(f, this.world.flagPoles[i]));
     this.hqCloth = this.world.hqBanners.map((b) => this.makeCloth(b.x, b.y, b.z, 2.6, 1.6));
     this.planes = [new Biplane(this, 0, 0), new Biplane(this, 1, Math.PI)];
+    this.ships = [0, 1].map((t) => new AirshipModel(scene, this.gfx, t, T.time === 'night'));
     this.chutes = new Chutes(scene, this.gfx);
     this.combat = new Combat(this);
     this.soldiers = [];
@@ -586,7 +588,9 @@ class Game {
     }
     this.vehicles = []; this.tanks = []; this.horses = []; this.aircraft = [];
     for (const pl of this.planes) pl.mesh.visible = true;
+    for (const [t, m] of this.ships.entries()) { m.hide(); this.audio.drone(t, 0); }
     this.effects.emitters = this.world.smokers.map((sm) => ({ size: 1, ...sm }));
+    this.effects.fires = this.world.fires; this.effects.spot = null;
     this.audio.engine(0);
   }
   goFullscreen() {

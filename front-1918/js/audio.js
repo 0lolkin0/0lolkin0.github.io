@@ -317,6 +317,25 @@ export class GameAudio {
   // Постоянного фонового шума (гул ветра, шипение дождя) больше нет: он раздражал и забивал выстрелы
   startAmbient() {}
   setRain(on) { this.rain = on; }
+  // Дирижабль: далёкий низкий гул четырёх моторов вразнобой, без шума и высоких частот. id — чья машина
+  drone(id, level, x = 0, y = 0, z = 0) {
+    if (!this.ctx) return;
+    const all = (this.drones = this.drones || {});
+    let D = all[id];
+    if (level <= 0) { if (D) D.g.gain.setTargetAtTime(0.0001, this.t, 0.5); return; }
+    if (!D) {
+      const ctx = this.ctx, f = ctx.createBiquadFilter(), am = ctx.createGain(), g = ctx.createGain(), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+      f.type = 'lowpass'; f.frequency.value = 170; am.gain.value = 0.75; g.gain.value = 0.0001;
+      for (const hz of [41, 43.4, 55.2, 57.1]) { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = hz; o.connect(f); o.start(); }
+      // Винты бьют воздух: громкость чуть дышит
+      const l = ctx.createOscillator(), lg = ctx.createGain(); l.frequency.value = 7.3; lg.gain.value = 0.25; l.connect(lg); lg.connect(am.gain); l.start();
+      f.connect(am); am.connect(g); g.connect(pan); pan.connect(this.master);
+      D = all[id] = { g, pan, f };
+    }
+    const { d, pan } = this.spatial(x, y, z);
+    D.g.gain.setTargetAtTime((0.13 * level) / Math.pow(1 + d / 70, 1.5), this.t, 0.25);
+    if (D.pan.pan) D.pan.pan.setTargetAtTime(pan * 0.7, this.t, 0.25);
+  }
   // Мотор машины игрока: у танка — низкий рокот, у самолёта — ровный гул повыше
   engine(level, air = false) {
     if (!this.ctx) return;

@@ -62,7 +62,7 @@ export class Hud {
     const d = document.createElement('div');
     d.className = 'kf';
     const nm = (s) => {
-      if (!s) return `<span class="kf-n">${wid === 'airship' ? 'Цеппелин' : '—'}</span>`;
+      if (!s) return `<span class="kf-n">${wid === 'airship' ? 'Дирижабль' : '—'}</span>`;
       const r = s.isPlayer ? 'me' : s.team === this.g.player.team ? (s.squad ? 'squad' : 'friend') : 'enemy';
       return `<span class="kf-n ${r}">${s.name}</span>`;
     };
@@ -339,6 +339,7 @@ export class Hud {
       c.fillStyle = friend ? COL.friend : COL.enemy; c.fillRect(pt[0] - 18 * D, pt[1] + 8 * D, 36 * D * (v.hp / v.maxHp), 4 * D);
     }
     this.airMarks(c, W, H, D, cam);
+    this.shipMarks(c, W, H, D, cam);
     // Особые наборы: жёлтый ромб над ящиком
     if (g.kits && !p.vehicle && !p.elite && p.state === 'alive') for (const k of g.kits.list) {
       if (!k.ready) continue;
@@ -482,6 +483,30 @@ export class Hud {
     c.closePath(); c.stroke(); c.fill();
     c.restore();
   }
+  // Силуэт дирижабля сверху, носом вверх
+  shipIcon(c, x, y, r, a, color) {
+    c.save(); c.translate(x, y); c.rotate(a);
+    c.fillStyle = color; c.strokeStyle = 'rgba(15,12,8,0.75)'; c.lineWidth = r * 0.16;
+    c.beginPath(); c.moveTo(0, r * 0.45); c.lineTo(r * 0.5, r * 0.8); c.lineTo(r * 0.5, r * 1.02); c.lineTo(-r * 0.5, r * 1.02); c.lineTo(-r * 0.5, r * 0.8); c.closePath(); c.stroke(); c.fill();
+    c.beginPath(); c.ellipse(0, 0, r * 0.34, r, 0, 0, TAU); c.stroke(); c.fill();
+    c.restore();
+  }
+  // Дирижабль видно издалека всем: силуэт и прочность над ним
+  shipMarks(c, W, H, D, cam) {
+    const g = this.g;
+    for (const v of g.vehicles) {
+      if (v.kind !== 'airship' || !v.alive || v.crashing) continue;
+      const pt = this.project(v.pos.x, v.pos.y, v.pos.z), d = v.pos.distanceTo(cam);
+      if (!pt) continue;
+      pt[1] -= (H * 0.5 * g.camera.projectionMatrix.elements[5] * 9) / Math.max(12, d) + 16 * D; // над корпусом, а не поверх него
+      if (pt[0] < 0 || pt[0] > W || pt[1] < 0 || pt[1] > H) continue;
+      const color = v.team === g.player.team ? COL.friend : COL.enemy;
+      this.shipIcon(c, pt[0], pt[1] - 12 * D, 9 * D, Math.PI / 2, color);
+      c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(pt[0] - 28 * D, pt[1], 56 * D, 4 * D);
+      c.fillStyle = color; c.fillRect(pt[0] - 28 * D, pt[1], 56 * D * (v.hp / v.maxHp), 4 * D);
+      c.fillStyle = '#eee'; c.font = `600 ${10 * D}px Oswald, sans-serif`; c.fillText(Math.round(d) + ' м', pt[0], pt[1] - 26 * D);
+    }
+  }
   // Самолёты: своих видно всегда, чужих — вблизи или помеченными. Лётчику стрелка у края показывает, где противник,
   // зенитчику и пулемётчику кружок — куда стрелять с упреждением
   airMarks(c, W, H, D, cam) {
@@ -582,9 +607,10 @@ export class Hud {
       const pt = toS(v.pos.x, v.pos.z);
       if (v.kind === 'horse') { if (!v.driver && (friend || v.team < 0) && inside(pt)) this.shoe(c, pt[0], pt[1], S * 0.026, v.team < 0 ? '#f2ecd8' : COL.friend); continue; }
       if (v.kind === 'plane') { if (inside(pt) && (friend || (v.flying && (v.spottedUntil > g.time || v.pos.distanceTo(g.camera.position) < 170)))) this.planeIcon(c, pt[0], pt[1], S * 0.05, g.viewYaw - v.yaw, friend ? COL.friend : COL.enemy); continue; }
-      if (!inside(pt) && v.kind !== 'airship') continue;
+      if (!inside(pt)) continue;
+      if (v.kind === 'airship') { this.shipIcon(c, pt[0], pt[1], S * 0.1, g.viewYaw - v.yaw, friend ? COL.friend : COL.enemy); continue; }
       c.fillStyle = v.team < 0 ? 'rgba(255,255,255,0.75)' : friend ? COL.friend : COL.enemy;
-      const r = v.kind === 'airship' ? S * 0.06 : v.cfg && v.cfg.static ? S * 0.024 : S * 0.04;
+      const r = v.cfg && v.cfg.static ? S * 0.024 : S * 0.04;
       c.fillRect(pt[0] - r, pt[1] - r * 0.7, r * 2, r * 1.4);
     }
     if (g.kits) for (const k of g.kits.list) {
@@ -706,8 +732,9 @@ export class Hud {
       const [x, y] = toS(v.pos.x, v.pos.z);
       if (v.kind === 'horse') { if (!v.driver && (friend || v.team < 0)) this.shoe(c, x, y, 5, v.team < 0 ? '#f2ecd8' : COL.friend); continue; }
       if (v.kind === 'plane') { if (friend || (v.flying && v.spottedUntil > g.time)) this.planeIcon(c, x, y, 9, (flip ? Math.PI : 0) - v.yaw, friend ? COL.friend : COL.enemy); continue; }
+      if (v.kind === 'airship') { this.shipIcon(c, x, y, 17, (flip ? Math.PI : 0) - v.yaw, friend ? COL.friend : COL.enemy); continue; }
       c.fillStyle = v.team < 0 ? 'rgba(255,255,255,0.8)' : friend ? COL.friend : COL.enemy;
-      const rr = v.kind === 'airship' ? 10 : v.cfg && v.cfg.static ? 4 : 6;
+      const rr = v.cfg && v.cfg.static ? 4 : 6;
       c.fillRect(x - rr, y - rr * 0.6, rr * 2, rr * 1.2);
       if ((friend || v.team < 0) && v.kind === 'tank') { c.font = '600 10px Oswald, sans-serif'; c.fillText(v.cfg.short, x, y - 12); }
     }

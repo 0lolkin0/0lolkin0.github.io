@@ -15,7 +15,7 @@ const _hit = {}, _t = new THREE.Vector3();
 const ALU = 0x8e9294, STEEL = 0x2e2f31, RUST = 0x5b4334, WOOD = 0x7a5531, TYRE = 0x25231f, LEATHER = 0x4a3021, GLASS = 0xa9b8bd, BRASS = 0xa98343, DARK = 0x15130f, WIRE = 0x3b3a37;
 pbr(ALU, 0.75, 0.42, 1); pbr(STEEL, 0.7, 0.45, 1); pbr(RUST, 0.45, 0.7, 1); pbr(WOOD, 0, 0.38, 2); pbr(LEATHER, 0, 0.55, 4); pbr(GLASS, 0, 0.08, 1); pbr(BRASS, 0.8, 0.35, 1); pbr(WIRE, 0.6, 0.5, 1);
 // Полотно под лаком: верх, низ, хвост и полоса
-const LIVERY = [
+export const LIVERY = [
   { top: 0x6e6b45, top2: 0x6a6641, under: 0xb9ad86, cowl: ALU, tail: 0xd9d0b4, band: 0x3e639a, mark: [0xe3dcc4, 0x35598f] },
   { top: 0x7e2d26, top2: 0x782a24, under: 0x9fb0b2, cowl: 0x702723, tail: 0xd8d3c6, band: 0x23211f, mark: [0xe0dccf, 0x23211f] },
 ];
@@ -23,7 +23,7 @@ for (const L of LIVERY) { pbr(L.top, 0, 0.66, 0); pbr(L.top2, 0, 0.66, 0); pbr(L
 pbr(0x702723, 0.35, 0.4, 1);
 
 // Корпус по сечениям [z, полуширина, низ, верх, степень]: 2 — овал, 4 — почти короб со скруглениями
-function hull(b, rings, color, seg = 18, jitter = 0) {
+export function hull(b, rings, color, seg = 18, jitter = 0) {
   const n = lowSeg(seg), pos = [], idx = [];
   for (const [z, w, lo, hi, p = 2.4] of rings) for (let i = 0; i < n; i++) {
     const a = (i / n) * TAU, c = Math.cos(a), s = Math.sin(a);
@@ -61,7 +61,7 @@ function wing(b, o, L) {
 }
 // Стойка или расчалка между точками; w — толщина, d — ширина вдоль полёта
 const ROD = new THREE.CylinderGeometry(0.5, 0.5, 1, 7, 1);
-function bar(b, ax, ay, az, bx, by, bz, w, d, color) {
+export function bar(b, ax, ay, az, bx, by, bz, w, d, color) {
   _Y.set(bx - ax, by - ay, bz - az);
   const len = _Y.length(); _Y.divideScalar(len);
   _Z.set(0, 0, 1); if (Math.abs(_Y.z) > 0.97) _Z.set(0, 1, 0);
@@ -70,7 +70,7 @@ function bar(b, ax, ay, az, bx, by, bz, w, d, color) {
   b.add(ROD, _B, color, 0.03);
 }
 // Опознавательный знак: у Антанты ромб в круге, у Центральных держав два шеврона. n — куда смотрит
-function mark(b, L, team, x, y, z, r, face) {
+export function mark(b, L, team, x, y, z, r, face) {
   const M = GeoBuilder.mat(x, y, z, face === 'up' ? -Math.PI / 2 : face === 'down' ? Math.PI / 2 : 0, face === 'left' ? -Math.PI / 2 : face === 'right' ? Math.PI / 2 : 0, 0).clone();
   const put = (pts, color, dz) => {
     const s = new THREE.Shape(); pts.forEach(([a, c], i) => (i ? s.lineTo(a * r, c * r) : s.moveTo(a * r, c * r)));
@@ -488,7 +488,7 @@ export class Plane {
       this.mat.color.setHex(0x37332f);
       const own = this.foe && this.foe.team !== this.team ? this.foe : null;
       g.combat.explode(p.x, p.y, p.z, 5, 75, own, 'crash', 70, 1.35, own ? own.team : this.team);
-      this.setEmitter(2.5); this.emitter.y = p.y + 1; this.rpm = 0;
+      this.setEmitter(2.5); this.emitter.y = p.y + 1; this.emitter.tall = true; this.rpm = 0;
     }
     if (this.falling && this.emitter) { this.emitter.x = p.x; this.emitter.y = p.y; this.emitter.z = p.z; }
     this.sync(dt);
@@ -585,8 +585,8 @@ function chuteGeo() {
 }
 const _E = new THREE.Euler(), _V = new THREE.Vector3(), CAP = 8;
 // Круг винта виден только на оборотах — без образца в сцене его шейдер собирался бы посреди боя, на первом взлёте
-const DISC = new THREE.RingGeometry(0.14, 1.36, 36, 1);
-const DISC_MAT = new THREE.MeshBasicMaterial({ color: 0x2c2620, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false });
+export const DISC = new THREE.RingGeometry(0.14, 1.36, 36, 1);
+export const DISC_MAT = new THREE.MeshBasicMaterial({ color: 0x2c2620, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false });
 export class Chutes {
   constructor(scene, gfx) {
     const probe = new THREE.Mesh(DISC, DISC_MAT); probe.visible = false; scene.add(probe);
