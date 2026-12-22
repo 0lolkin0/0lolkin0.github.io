@@ -126,6 +126,8 @@ class Game {
       const p = this.touch || this.weakGpu ? 'medium' : this.discreteGpu ? 'ultra' : 'high';
       g = { preset: p, ...GFX_PRESETS[p] };
     }
+    // Готовый уровень мог измениться с прошлой версии — берём его свежие значения; «Свой» не трогаем
+    if (GFX_PRESETS[g.preset]) g = { preset: g.preset, ...GFX_PRESETS[g.preset] };
     for (const k of GFX_KEYS) if (g[k] === undefined) g[k] = (GFX_PRESETS[g.preset] || GFX_PRESETS.high)[k];
     st.gfx = g;
   }
@@ -2013,10 +2015,10 @@ class Game {
       row('Отражения SSR', gchk('ssr'), 'лужи и мокрая земля в дождь'),
       row('Объёмный туман', gchk('atmo'), 'дымка в низинах и свет от солнца'),
       row('Лучи солнца', gchk('godrays')),
-      row('Размытие в движении', gchk('mblur')),
-      row('Глубина резкости в прицеле', gchk('dof')),
+      row('Размытие в движении', gchk('mblur'), 'короткий смаз при резком повороте'),
+      row('Глубина резкости в прицеле', gchk('dof'), 'размыто только то, что у самых глаз'),
       row('Свечение', gchk('bloom')),
-      row('Эффект плёнки', gchk('film'), 'зерно, виньетка, аберрация'),
+      row('Эффект плёнки', gchk('film'), 'лёгкое зерно и виньетка'),
       row('Резкость', `<input type="range" data-g="sharpen" min="0" max="1" step="0.05" value="${g.sharpen}"><output>${g.sharpen}</output>`),
       row('Трава', gsel('grass', [[0, 'Нет'], [1, 'Мало'], [2, 'Средне'], [3, 'Много'], [4, 'Максимум']])),
       row('Детализация вдали', gsel('detail', [[0, 'Низкая'], [1, 'Средняя'], [2, 'Высокая'], [3, 'Максимум']]), 'как далеко деревья и солдаты рисуются подробно'),

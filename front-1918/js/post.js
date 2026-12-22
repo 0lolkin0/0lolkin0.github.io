@@ -20,8 +20,8 @@ export const GFX_PRESETS = {
   low: { base: 0, res: 100, detail: 0, aa: 'off', shadows: 0, ao: false, ssr: false, atmo: false, godrays: false, mblur: false, dof: false, bloom: false, film: false, sharpen: 0, grass: 0, lights: 2, tex: 0, tone: 'aces' },
   medium: { base: 1, res: 100, detail: 0, aa: 'msaa4', shadows: 1, ao: false, ssr: false, atmo: false, godrays: false, mblur: false, dof: false, bloom: false, film: false, sharpen: 0, grass: 1, lights: 3, tex: 1, tone: 'aces' },
   high: { base: 2, res: 100, detail: 1, aa: 'msaa4', shadows: 2, ao: true, ssr: false, atmo: true, godrays: true, mblur: false, dof: true, bloom: true, film: true, sharpen: 0.3, grass: 2, lights: 4, tex: 1, tone: 'aces' },
-  ultra: { base: 3, res: 100, detail: 2, aa: 'msaa4', shadows: 3, ao: true, ssr: true, atmo: true, godrays: true, mblur: true, dof: true, bloom: true, film: true, sharpen: 0.3, grass: 3, lights: 6, tex: 2, tone: 'aces' },
-  epic: { base: 3, res: 125, detail: 3, aa: 'msaa8', shadows: 4, ao: true, ssr: true, atmo: true, godrays: true, mblur: true, dof: true, bloom: true, film: true, sharpen: 0.25, grass: 4, lights: 8, tex: 2, tone: 'aces' },
+  ultra: { base: 3, res: 100, detail: 2, aa: 'msaa4', shadows: 3, ao: true, ssr: true, atmo: true, godrays: true, mblur: false, dof: true, bloom: true, film: true, sharpen: 0.3, grass: 3, lights: 6, tex: 2, tone: 'aces' },
+  epic: { base: 3, res: 125, detail: 3, aa: 'msaa8', shadows: 4, ao: true, ssr: true, atmo: true, godrays: true, mblur: false, dof: true, bloom: true, film: true, sharpen: 0.25, grass: 4, lights: 8, tex: 2, tone: 'aces' },
 };
 export const GFX_KEYS = Object.keys(GFX_PRESETS.ultra);
 // Тени: размер карты, радиус вокруг камеры, как часто обновлять (в кадрах), мягкие
@@ -210,14 +210,14 @@ const MotionBlurShader = {
       vec2 vel = (vUv - (pp.xy / pp.w * 0.5 + 0.5)) * uStrength;
       float L = length(vel);
       if (L < 0.0006 || pp.w <= 0.0) { gl_FragColor = texture2D(tDiffuse, vUv); return; }
-      if (L > 0.02) vel *= 0.02 / L;
+      if (L > 0.008) vel *= 0.008 / L;
       vec4 acc = vec4(0.0);
       for (int i = 0; i < 10; i++) acc += texture2D(tDiffuse, vUv + vel * (float(i) / 9.0 - 0.5));
       gl_FragColor = acc / 10.0;
     }`,
 };
 
-// Глубина резкости при прицеливании: фокус по центру экрана, дальний и ближний план мягко размыты
+// Глубина резкости при прицеливании: мягко размыто только то, что у самых глаз (бруствер, трава). Даль всегда чёткая — там враг
 const DofShader = {
   uniforms: () => ({ tDiffuse: { value: null }, uAmount: { value: 0 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) }, uMaxPx: { value: 8 }, ...DEPTH_UNIFORMS() }),
   fragmentShader: `
@@ -225,7 +225,7 @@ const DofShader = {
     varying vec2 vUv;
     ${DEPTH_HELPERS}
     float linZ(vec2 uv) { return -viewZFrom(min(depthAt(uv), 0.9999)); }
-    float cocAt(float z, float fd) { return clamp(abs(z - fd) / max(z, 0.5) * 1.8, 0.0, 1.0); }
+    float cocAt(float z, float fd) { float n = min(3.2, fd * 0.6); return 1.0 - smoothstep(n * 0.3, n, z); }
     void main() {
       vec4 col = texture2D(tDiffuse, vUv);
       if (uAmount <= 0.001) { gl_FragColor = col; return; }
@@ -250,14 +250,13 @@ const DofShader = {
 const GradeShader = {
   uniforms: () => ({ tDiffuse: { value: null }, uTime: { value: 0 }, uVignette: { value: 0.4 }, uGrain: { value: 0.012 }, uDamage: { value: 0 },
     uCon: { value: 0.3 }, uSat: { value: 1.1 }, uLow: { value: new THREE.Vector3() }, uHigh: { value: new THREE.Vector3() },
-    uSharp: { value: 0.3 }, uCA: { value: 0.0 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } }),
+    uSharp: { value: 0.3 }, uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) } }),
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain, uDamage, uSharp, uCA, uCon, uSat; uniform vec2 uTexel; uniform vec3 uLow, uHigh;
+    uniform sampler2D tDiffuse; uniform float uTime, uVignette, uGrain, uDamage, uSharp, uCon, uSat; uniform vec2 uTexel; uniform vec3 uLow, uHigh;
     varying vec2 vUv;
     void main() {
       vec2 d = vUv - 0.5;
       vec4 c = texture2D(tDiffuse, vUv);
-      if (uCA > 0.0) { c.r = texture2D(tDiffuse, vUv - d * uCA).r; c.b = texture2D(tDiffuse, vUv + d * uCA).b; }
       if (uSharp > 0.0) {
         vec3 nb = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb
                 + texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
@@ -407,7 +406,6 @@ export class Post {
     const g = this.grade.uniforms;
     g.uSharp.value = o.sharpen || 0;
     g.uGrain.value = o.film ? 0.012 : 0.004;
-    g.uCA.value = o.film ? 0.0007 : 0;
     g.uVignette.value = o.film ? 0.42 : 0.25;
     const gr = env.grade || {};
     g.uCon.value = gr.con ?? 0.3; g.uSat.value = gr.sat ?? 1.1;
@@ -528,7 +526,9 @@ export class Post {
         const jump = pos.distanceToSquared(this.prevPos) > 4 || _f.dot(this.prevDir) < 0.9 || Math.abs(cam.fov - this.prevFov) > 0.3;
         this.prevFov = cam.fov;
         this.mblur.uniforms.uPrevVP.value.copy(jump ? _m.multiplyMatrices(proj, cam.matrixWorldInverse) : this.prevVP);
-        this.mblur.uniforms.uStrength.value = 0.3;
+        // Выдержка 1/240 с: длина смаза зависит от скорости поворота, а не от частоты кадров
+        this.mblur.uniforms.uStrength.value = Math.min(0.6, 1 / 240 / Math.max(1e-3, ctx.time - (this.prevT || 0)));
+        this.prevT = ctx.time;
         this.prevPos.copy(pos); this.prevDir.copy(_f);
       }
       if (this.dof) { this.dof.uniforms.uAmount.value = ctx.ads || 0; this.dof.enabled = (ctx.ads || 0) > 0.01; }
