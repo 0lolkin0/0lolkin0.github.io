@@ -63,14 +63,23 @@ function meanColor(d) {
   for (let i = 0; i < d.length; i += 4 * 13) { r += (d[i] / 255) ** 2.2; g += (d[i + 1] / 255) ** 2.2; b += (d[i + 2] / 255) ** 2.2; n++; }
   return new THREE.Vector3(r / n, g / n, b / n);
 }
+// Разброс высот слоя земли (без крайних долей процента): по нему шейдер знает, что слой точно перекрыт соседом
+function heightSpan(d) {
+  const H = new Uint32Array(256), cut = d.length / 4 * 0.004;
+  for (let i = 3; i < d.length; i += 4) H[d[i]]++;
+  let lo = 0, hi = 255;
+  for (let s = H[0]; s < cut; s += H[++lo]);
+  for (let s = H[255]; s < cut; s += H[--hi]);
+  return [lo / 255, hi / 255];
+}
 // Карта крыш 300×300 м (её строит погода): накрыта ли точка сверху. Полтора метра запаса — на скаты самих крыш
 const ROOF_PARS = `uniform sampler2D uRoof;
 float roofTop(vec2 p) { return max(abs(p.x), abs(p.y)) > 149.0 ? -1e3 : texture2D(uRoof, p / 300.0 + 0.5).r; }
 float roofed(vec3 p) { return smoothstep(1.55, 2.1, roofTop(p.xz) - p.y); }`;
 // В доме неба не видно: рассеянный свет слабее и без синевы. Точка — на метр перед поверхностью, чтобы наружная стена не темнела
-const SHELTER = (p, n) => `#include <lights_fragment_maps>
+const SHELTER = (p, n, top) => `#include <lights_fragment_maps>
   {
-    float inK = smoothstep(0.3, 1.0, roofTop(${p}.xz + ${n}) - ${p}.y);
+    float inK = smoothstep(0.3, 1.0, ${top || `roofTop(${p}.xz + ${n})`} - ${p}.y);
     const vec3 inL = vec3(0.3, 0.45, 0.25), inC = vec3(0.86, 0.8, 0.71);
     irradiance = mix(irradiance, dot(irradiance, inL) * inC, inK); iblIrradiance = mix(iblIrradiance, dot(iblIrradiance, inL) * inC, inK); radiance *= 1.0 - 0.5 * inK;
   }`;
@@ -143,11 +152,11 @@ export class Gfx {
   ground(layers) {
     const key = 'g_' + layers.join();
     if (this.cache[key]) return this.cache[key];
-    const s = Math.round(512 * this.texK), L = layers.map((k) => terrainLayer(k, s, 1000 + k.length * 37)), tile = 1 / 0.21;
+    const s = Math.round(512 * this.texK), L = layers.map((k) => terrainLayer(k, s, 1000 + k.length * 37)), tile = 1 / 0.21, H = L.map((l) => heightSpan(l.data));
     return (this.cache[key] = {
       col: L.map((l) => this.tex(l.data, s, true)),
       slope: [0, 2].map((i) => this.tex(slopePair(s, L[i], L[i + 1], tile), s, false, 0.5)),
-      avg: L.map((l) => meanColor(l.data)),
+      avg: L.map((l) => meanColor(l.data)), lo: new THREE.Vector4(...H.map((h) => h[0])), hi: new THREE.Vector4(...H.map((h) => h[1])),
     });
   }
   foliage(kind) {
@@ -363,7 +372,7 @@ export class Gfx {
       tL0: { value: G.col[0] }, tL1: { value: G.col[1] }, tL2: { value: G.col[2] }, tL3: { value: G.col[3] }, tN01: { value: G.slope[0] }, tN23: { value: G.slope[1] },
       uRough: { value: new THREE.Vector4(...(opts.rough || [0.95, 0.7, 0.9, 0.85])) }, uMicro: { value: new THREE.Vector4(...(opts.micro || [0.5, 0.9, 1, 0.8])) },
       uWet: this.wet, uCloud: this.cloud, uNoise: { value: this.noise }, uGrit: { value: this.grit }, uAvg: { value: G.avg },
-      uRoof: this.roof, uUnder: { value: new THREE.Vector4(...(opts.under || [0, 0, 1, 0])) },
+      uRoof: this.roof, uUnder: { value: new THREE.Vector4(...(opts.under || [0, 0, 1, 0])) }, uLo: { value: G.lo }, uHi: { value: G.hi },
     };
     m.defines = {};
     m.onBeforeCompile = (sh) => {
@@ -374,7 +383,7 @@ export class Gfx {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D tL0; uniform sampler2D tL1; uniform sampler2D tL2; uniform sampler2D tL3; uniform sampler2D tN01; uniform sampler2D tN23; uniform sampler2D uGrit;
-          uniform vec4 uRough; uniform vec4 uMicro; uniform float uWet; uniform vec3 uAvg[4]; uniform vec4 uUnder;
+          uniform vec4 uRough; uniform vec4 uMicro; uniform float uWet; uniform vec3 uAvg[4]; uniform vec4 uUnder; uniform vec4 uLo; uniform vec4 uHi;
           ${ROOF_PARS}
           varying vec4 vSplat; varying vec3 vGround; varying vec3 vGN;
           ${CLOUD_PARS}`)
@@ -383,18 +392,23 @@ export class Gfx {
           vec4 sw = vSplat / max(1e-3, dot(vSplat, vec4(1.0)));
           #if TERRAIN_N == 1
             // Под крышей ни снега, ни травы: утоптанная земля
-            float gCov = roofed(vGround);
+            float gTop = roofTop(vGround.xz), gCov = smoothstep(1.55, 2.1, gTop - vGround.y);
             sw = mix(sw, uUnder, gCov);
+          #endif
+          vec4 gOn = step(vec4(0.004), sw);
+          #if TERRAIN_N == 1
+            // Слой, который соседи перекроют при любой высоте, не читаем вовсе
+            vec4 gUp = (sw + uLo * 0.6) * gOn;
+            gOn *= step(vec4(max(max(gUp.x, gUp.y), max(gUp.z, gUp.w)) - 0.24), sw + uHi * 0.6);
           #endif
           float gDist = length(vViewPosition), gPeb = 0.0;
           vec4 c0 = vec4(0.0), c1 = vec4(0.0), c2 = vec4(0.0), c3 = vec4(0.0);
-          if (sw.x > 0.004) c0 = textureGrad(tL0, gp.xz, gX.xz, gY.xz);
-          if (sw.y > 0.004) c1 = textureGrad(tL1, gp.xz, gX.xz, gY.xz);
-          if (sw.z > 0.004) c2 = textureGrad(tL2, gp.xz, gX.xz, gY.xz);
-          if (sw.w > 0.004) c3 = textureGrad(tL3, gp.xz, gX.xz, gY.xz);
+          if (gOn.x > 0.5) c0 = textureGrad(tL0, gp.xz, gX.xz, gY.xz);
+          if (gOn.y > 0.5) c1 = textureGrad(tL1, gp.xz, gX.xz, gY.xz);
+          if (gOn.z > 0.5) c2 = textureGrad(tL2, gp.xz, gX.xz, gY.xz);
+          if (gOn.w > 0.5) c3 = textureGrad(tL3, gp.xz, gX.xz, gY.xz);
           vec4 bw = sw; vec3 gG = vec3(0.0); float gH = 0.5;
           #if TERRAIN_N == 1
-            vec4 gOn = step(vec4(0.004), sw);
             bw = (sw + vec4(c0.a, c1.a, c2.a, c3.a) * 0.6) * gOn;
             bw = max(bw - (max(max(bw.x, bw.y), max(bw.z, bw.w)) - 0.24), 0.0) * gOn; bw /= max(1e-3, dot(bw, vec4(1.0)));
             gH = dot(bw, vec4(c0.a, c1.a, c2.a, c3.a));
@@ -413,10 +427,10 @@ export class Gfx {
           #endif
           #if TERRAIN_HQ == 1
             // Вдали мелкий узор сменяется крупным — повторение текстуры не бросается в глаза
-            float gFar = (0.1 + 0.5 * smoothstep(8.0, 50.0, gDist)) * (1.0 - smoothstep(180.0, 260.0, gDist));
+            float gFar = 0.6 * smoothstep(5.0, 50.0, gDist) * (1.0 - smoothstep(180.0, 260.0, gDist));
             vec2 gB = vGround.xz * 0.047 + vec2(0.37, 0.11), gBx = gX.xz * 0.2238, gBy = gY.xz * 0.2238;
-            if (bw.x > 0.01 && gFar > 0.01) c0.rgb = mix(c0.rgb, textureGrad(tL0, gB, gBx, gBy).rgb, gFar);
-            if (bw.y > 0.01 && gFar > 0.01) c1.rgb = mix(c1.rgb, textureGrad(tL1, gB, gBx, gBy).rgb, gFar);
+            if (bw.x > 0.01 && gFar > 0.02) c0.rgb = mix(c0.rgb, textureGrad(tL0, gB, gBx, gBy).rgb, gFar);
+            if (bw.y > 0.01 && gFar > 0.02) c1.rgb = mix(c1.rgb, textureGrad(tL1, gB, gBx, gBy).rgb, gFar);
           #endif
           // Совсем далеко рисунок не различить — остаётся средний цвет слоя, без сетки повторов
           float gAvg = 0.9 * smoothstep(80.0, 280.0, gDist);
@@ -473,7 +487,7 @@ export class Gfx {
           #endif`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(dot(bw, uRough) * mix(1.08, 0.86, tLum), 0.16, gWet) + gPeb * 0.3, 0.05, 1.0);')
         .replace('#include <lights_fragment_end>', CLOUD_APPLY('vGround.xz'));
-      if (this.q >= 1) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', SHELTER('vGround', 'vec2(0.0)'));
+      if (this.q >= 1) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_maps>', SHELTER('vGround', '', 'gTop'));
     };
     m.customProgramCacheKey = () => 'ground' + (this.q >= 1 ? 'i' : '');
     return this.track(m, () => { m.defines.TERRAIN_N = this.q >= 1 ? 1 : 0; m.defines.TERRAIN_HQ = this.q >= 2 ? 1 : 0; m.defines.CLOUDS = this.q >= 1 ? 1 : 0; });
