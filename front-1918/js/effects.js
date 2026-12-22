@@ -2,6 +2,7 @@
 import * as THREE from './three.module.min.js';
 import { rand, clamp, TAU } from './util.js';
 import { Particles, PUFF, WISP, FLAME, SPRAY, STREAK, DOT, SCENE_DEPTH, occlude } from './particles.js';
+import { Weather } from './weather.js';
 import { THEMES } from './maps.js';
 
 const TRACER_CAP = 96;
@@ -69,94 +70,6 @@ class Tracers {
     }
     this.aPos.needsUpdate = true;
     this.aCol.needsUpdate = true;
-  }
-}
-
-class Weather {
-  constructor(type) {
-    this.type = type;
-    // Снег и дождь — густые; листопад — редкие крупные листья
-    const flake = type === 'snow' || type === 'leaves' || type === 'sand';
-    // Запас частиц — на ливень и метель; в обычную погоду рисуется только часть (setIntensity)
-    const n = type === 'snow' ? 2100 : type === 'leaves' ? 380 : type === 'sand' ? 1900 : 1600;
-    this.n = n; this.act = n;
-    this.box = flake ? [36, 18] : [32, 16];
-    this.p = new Float32Array(n * 3);
-    this.v = new Float32Array(n);
-    for (let i = 0; i < n; i++) {
-      this.p[i * 3] = rand(-this.box[0], this.box[0]);
-      this.p[i * 3 + 1] = rand(-this.box[1], this.box[1]);
-      this.p[i * 3 + 2] = rand(-this.box[0], this.box[0]);
-      this.v[i] = type === 'snow' ? rand(0.9, 1.7) : type === 'leaves' ? rand(0.5, 1.2) : type === 'sand' ? rand(-0.5, 0.5) : rand(13, 17);
-    }
-    const g = new THREE.BufferGeometry();
-    if (flake) {
-      this.attr = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute('position', this.attr);
-      const cv = document.createElement('canvas');
-      cv.width = cv.height = 32;
-      const c = cv.getContext('2d');
-      if (type === 'leaves') {
-        // Лист: вытянутый овал с жилкой
-        c.translate(16, 16); c.rotate(0.6);
-        c.fillStyle = '#fff';
-        c.beginPath(); c.moveTo(-13, 0); c.quadraticCurveTo(0, -9, 13, 0); c.quadraticCurveTo(0, 9, -13, 0); c.fill();
-        c.strokeStyle = 'rgba(90,60,20,0.6)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-12, 0); c.lineTo(12, 0); c.stroke();
-      } else {
-        const gr = c.createRadialGradient(16, 16, 0, 16, 16, 16);
-        gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-        c.fillStyle = gr; c.fillRect(0, 0, 32, 32);
-      }
-      this.obj = new THREE.Points(g, new THREE.PointsMaterial(type === 'leaves'
-        ? { size: 0.2, map: new THREE.CanvasTexture(cv), transparent: true, alphaTest: 0.3, depthWrite: false, color: 0xc98a2e, opacity: 0.95 }
-        : type === 'sand' ? { size: 0.075, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, color: 0xe6c896, opacity: 0.8 }
-        : { size: 0.14, map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, color: 0xffffff, opacity: 0.9 }));
-    } else {
-      this.attr = new THREE.BufferAttribute(new Float32Array(n * 6), 3).setUsage(THREE.DynamicDrawUsage);
-      g.setAttribute('position', this.attr);
-      this.obj = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xb5bcc4, transparent: true, opacity: 0.22, depthWrite: false }));
-    }
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
-    this.obj.frustumCulled = false; this.obj.renderOrder = 3;
-    occlude(this.obj.material);
-    this.t = 0;
-    this.baseOp = this.obj.material.opacity;
-    this.wind = 1;
-    this.setIntensity(0.62);
-  }
-  // k — сила осадков 0..1: сколько частиц в воздухе и насколько они заметны; wind — снос ветром
-  setIntensity(k, wind = 1) {
-    this.act = Math.max(1, Math.round(this.n * clamp(k, 0.05, 1)));
-    this.obj.geometry.setDrawRange(0, this.act * (this.type === 'rain' ? 2 : 1));
-    if (this.type === 'rain') this.obj.material.opacity = this.baseOp * (0.75 + k * 0.6);
-    this.wind = wind;
-  }
-  update(dt, cam) {
-    this.t += dt;
-    const [bx, by] = this.box, p = this.p, a = this.attr.array, snow = this.type !== 'rain', leaf = this.type === 'leaves', sand = this.type === 'sand';
-    const wd = this.wind, slant = 0.1 * wd;
-    for (let i = 0; i < this.act; i++) {
-      let y = p[i * 3 + 1] - this.v[i] * dt;
-      if (y < -by) y += by * 2; else if (y > by) y -= by * 2;
-      p[i * 3 + 1] = y;
-      if (sand) { p[i * 3] += (2.2 + (i % 7) * 0.5) * wd * wd * dt; p[i * 3 + 1] += Math.sin(this.t * 2.1 + i) * 0.5 * dt; p[i * 3 + 2] += Math.sin(this.t * 1.1 + i * 0.7) * 0.8 * wd * dt; }
-      else if (leaf) { p[i * 3] += (0.5 * wd + Math.sin(this.t * 1.3 + i) * 1.1) * dt; p[i * 3 + 2] += Math.cos(this.t * 0.9 + i * 1.7) * 0.7 * dt; }
-      else if (snow) p[i * 3] += (Math.sin(this.t * 0.8 + i) * 0.4 + (wd - 1) * 2.2) * dt;
-      else p[i * 3] += 1.5 * wd * dt;
-      // Держим частицы вокруг камеры
-      let x = p[i * 3], z = p[i * 3 + 2];
-      x = ((((x - cam.x) % (bx * 2)) + bx * 3) % (bx * 2)) - bx + cam.x;
-      z = ((((z - cam.z) % (bx * 2)) + bx * 3) % (bx * 2)) - bx + cam.z;
-      p[i * 3] = x; p[i * 3 + 2] = z;
-      const wy = y + cam.y;
-      if (snow) { a[i * 3] = x; a[i * 3 + 1] = wy; a[i * 3 + 2] = z; }
-      else {
-        const o = i * 6;
-        a[o] = x; a[o + 1] = wy; a[o + 2] = z;
-        a[o + 3] = x - slant; a[o + 4] = wy + 0.75; a[o + 5] = z;
-      }
-    }
-    this.attr.needsUpdate = true;
   }
 }
 
@@ -260,7 +173,7 @@ export class Effects {
     const caseGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 7);
     this.brass = new Debris(scene, caseGeo, new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.85 }), 60);
     this.world = null;
-    this.weather = weather ? new Weather(weather) : null;
+    this.weather = weather ? new Weather(weather, quality, T) : null;
     if (this.weather) scene.add(this.weather.obj);
     this.emitters = [];
     this.flares = [];
@@ -271,6 +184,7 @@ export class Effects {
     SCENE_DEPTH.value = on ? post.gDepth : null;
     this.fx.soft(on, cam);
     if (on && post.atmo) { const a = post.atmo.uniforms, u = this.fx.mat.uniforms; u.uAirCol.value = a.uFogCol.value; u.uAirSun.value = a.uSunCol.value; this.air = a; } else { this.air = null; this.fx.mat.uniforms.uAir.value.x = 0; }
+    if (this.weather) this.weather.layer(on);
     for (const o of [this.fx.mesh, this.tracers.mesh, this.weather && this.weather.obj]) if (o && o.parent !== host) { host.add(o); o.material.needsUpdate = true; }
   }
   // Пул точечных источников для вспышек: их число постоянно (иначе шейдеры пересобираются), лишние гаснут
@@ -486,7 +400,7 @@ export class Effects {
         L.l.intensity = L.peak * k * k;
       } else L.l.intensity = 0;
     }
-    if (this.weather) this.weather.update(dt, cam);
+    if (this.weather) this.weather.update(dt);
     // Песчаная буря: по ветру несутся полупрозрачные полотнища пыли
     if (this.veil > 0.02 && this.world) {
       this.veilT -= dt * (0.35 + this.veil);

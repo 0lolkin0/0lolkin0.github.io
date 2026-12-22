@@ -187,7 +187,7 @@ class Game {
     u.uSun.value.copy(x.sun).multiplyScalar(1 - 0.85 * s);
     u.uCover.value = x.cover + (sand ? 0.3 : -0.25) * s;
     this.gfx.wind.value = x.wind * (0.85 + 0.9 * s);
-    if (this.effects && this.effects.weather) this.effects.weather.setIntensity(x.kind === 2 ? 0.55 + 0.45 * s : sand ? 0.06 + 0.94 * s : lerp(0.42, 1, k), 1 + 1.4 * s);
+    if (this.effects && this.effects.weather) this.effects.weather.setIntensity(x.kind === 2 ? 0.55 + 0.45 * s : sand ? 0.06 + 0.94 * s : lerp(0.32, 1, k), 1 + 1.4 * s);
     if (this.effects) {
       this.effects.veil = sand ? s : 0;
       this.effects.fx.sunlight(1 - 0.8 * s);
@@ -320,10 +320,13 @@ class Game {
     this.viewmodel.setEnv(this.world, this.envRT.texture);
     this.effects = new Effects(scene, this.quality, T.weather, def.theme);
     this.effects.world = this.world;
+    if (this.effects.weather) this.effects.weather.setWorld(this.world);
     this.gfx.wind.value = T.wind ?? (T.weather === 'rain' ? 1.25 : 1);
     // Разрушения: обломки, пыль и звук; штабель снарядов детонирует с задержкой
     this.booms = [];
+    this.world.onCrater = (x, z, r) => { if (this.effects.weather) this.effects.weather.touch(x, z, r + 1); };
     this.world.onDestroy = (pc, fx, fz) => {
+      if (this.effects.weather) this.effects.weather.touch(pc.x, pc.z, pc.rad + 1);
       this.effects.shatter(pc, fx, fz);
       this.audio.crash(pc.x, pc.y0, pc.z, pc.strength >= 3 || !!pc.roofPiece);
       if (pc.explosive) this.booms.push({ x: pc.x, y: pc.y0 + 0.4, z: pc.z, t: 0.25 + Math.random() * 0.3 });
@@ -808,9 +811,9 @@ class Game {
     }
     for (let n = 0; n < 12; n++) for (const a of near) for (const b of near) {
       const dx = b.sx - a.sx, dy = b.sy - a.sy;
-      if (a === b || dx < 0 || (dx === 0 && opts.indexOf(b) < opts.indexOf(a)) || dx > 50 || Math.abs(dy) > 34) continue;
-      const push = (50 - dx) / 2, ka = a.kind === 'hq' ? 0 : b.kind === 'hq' ? 2 : 1;
-      a.sx -= push * ka; b.sx += push * (2 - ka);
+      if (a === b || dx < 0 || (dx === 0 && opts.indexOf(b) < opts.indexOf(a)) || dx > 57 || Math.abs(dy) > 34) continue;
+      const push = (57 - dx) / 2, ka = a.kind === 'hq' ? 0 : b.kind === 'hq' ? 2 : 1;
+      a.sx = clamp(a.sx - push * ka, 28, r.width - 28); b.sx = clamp(b.sx + push * (2 - ka), 28, r.width - 28);
     }
     for (const o of opts) {
       const x = o.sx, y = o.sy;

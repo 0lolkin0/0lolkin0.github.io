@@ -659,6 +659,7 @@ export class World {
   }
   // Воронка: продавливает рельеф, выворачивает землю, выжигает траву. Рядом с постройками остаётся только копоть
   crater(x, z, rad, depth) {
+    if (this.onCrater) this.onCrater(x, z, rad);
     if (Math.abs(x) > PLAY - 3 || Math.abs(z) > PLAY - 3 || !this.terrainMesh) return false;
     let deform = !this.nearFootprint(x, z, rad + 1) && !this.nearRail(x, z, rad * 1.7 + 2.6) && !this.def.flags.some((f) => Math.hypot(x - f.x, z - f.z) < rad + 3.5);
     if (deform) this.forNear(x, z, rad + 1.2, (c) => { if (!c.tree) { deform = false; return false; } });
