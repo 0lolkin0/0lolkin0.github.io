@@ -203,6 +203,8 @@ export class BotBrain {
     const turn = g.diff.turn * (t ? 1 : 0.7);
     s.yaw += clamp(angleDiff(s.yaw, faceYaw), -turn * dt, turn * dt);
     s.pitch += clamp(facePitch - s.pitch, -turn * 0.6 * dt, turn * 0.6 * dt);
+    // На пути вражеский танк — отскочить в сторону
+    if (this.dodge) { moveX = this.dodge[0]; moveZ = this.dodge[1]; sprint = !inp.fire; inp.crouch = inp.prone = false; }
     const ml = Math.hypot(moveX, moveZ);
     if (ml > 1) { moveX /= ml; moveZ /= ml; }
     inp.mx = moveX; inp.mz = moveZ;
@@ -210,8 +212,24 @@ export class BotBrain {
     if (s.reloadT > 0 && t && Math.random() < 0.01) inp.crouch = true;
   }
 
+  // Куда уходить от машины, которая сейчас переедет; каждый четвёртый её прозевает
+  dodgeTank() {
+    const s = this.s;
+    for (const v of this.g.tanks) {
+      if (!v.alive || v.cfg.static || v.team === s.team || Math.abs(v.speed) < 1.5) continue;
+      const k = Math.sign(v.speed), dx = s.pos.x - v.pos.x, dz = s.pos.z - v.pos.z;
+      const f = (dx * v.forwardX + dz * v.forwardZ) * k, l = dx * v.forwardZ - dz * v.forwardX;
+      if (f < -1 || f > v.cfg.radius + 3 + Math.abs(v.speed) * 1.5 || Math.abs(l) > v.cfg.radius + 1.1) continue;
+      if (this.dodgeOf !== v) { this.dodgeOf = v; this.dodgeOk = Math.random() < 0.75; this.dodgeS = Math.abs(l) > 0.4 ? Math.sign(l) : Math.random() < 0.5 ? -1 : 1; }
+      return this.dodgeOk ? [v.forwardZ * this.dodgeS, -v.forwardX * this.dodgeS] : null;
+    }
+    this.dodgeOf = null;
+    return null;
+  }
+
   think() {
     const s = this.s, g = this.g, w = g.world;
+    this.dodge = this.dodgeTank();
     // Цель-враг
     const diff = g.diff;
     let best = null, bestScore = Infinity;
@@ -494,6 +512,10 @@ export class BotBrain {
     // Наводка и огонь
     ti.fire = false; ti.mg = false;
     const t = this.target;
+    // Новая цель — экипажу нужно время навестись; из пулемёта бьют очередями, а не сплошным потоком
+    if (t && t !== this.gunOn) { this.gunOn = t; this.errYaw = clamp(this.errYaw + rand(-0.09, 0.09), -0.12, 0.12); }
+    this.mgT = (this.mgT || 0) - dt;
+    if (this.mgT <= 0) { this.mgOn = !this.mgOn; this.mgT = this.mgOn ? rand(0.7, 1.6) : rand(0.6, 1.4); }
     if (t && t.state === 'alive') {
       const tp = t.crew ? t.vehicle.pos : t.pos;
       const m = tank.muzzle(this._mz || (this._mz = tank.pos.clone()));
@@ -509,7 +531,7 @@ export class BotBrain {
         // По пехоте экипаж бережёт снаряды и чаще бьёт из пулемёта
         ti.fire = !!tank.cfg.shell && tank.reload <= 0 && (t.crew || (dh > 12 && g.time > (this.shellAt || 0)));
         if (ti.fire && !t.crew) this.shellAt = g.time + rand(5, 11);
-        ti.mg = dh < (tank.cfg.shell ? 70 : 95) && !t.inside;
+        ti.mg = this.mgOn && dh < (tank.cfg.shell ? 65 : 85) && !t.inside;
       }
     } else {
       ti.aimYaw = tank.yaw;

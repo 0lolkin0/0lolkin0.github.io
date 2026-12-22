@@ -336,7 +336,7 @@ export class Combat {
     if (t.state === 'dead') return;
     t.state = 'dead';
     t.deadAt = g.time;
-    t.respawnT = 9 + Math.random() * 3;
+    t.respawnT = (9 + Math.random() * 3) * (g.assault ? g.assault.respawnK(t) : 1);
     g.onDeath(t);
   }
   revive(t, medic) {
