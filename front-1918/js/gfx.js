@@ -57,6 +57,12 @@ const THIN_LIGHT = (wrap, back) => THREE.ShaderChunk.lights_lambert_pars_fragmen
   float thru = pow( saturate( - dot( geometryViewDir, directLight.direction ) ), 3.0 );
   reflectedLight.directDiffuse += directLight.color * BRDF_Lambert( material.diffuseColor ) * vec3( 1.05, 1.0, 0.5 ) * ( ${(back * 0.25).toFixed(3)} + thru * ${back.toFixed(2)} );`);
 
+// Средний цвет текстуры (в линейном пространстве): им земля становится вдали
+function meanColor(d) {
+  let r = 0, g = 0, b = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4 * 13) { r += (d[i] / 255) ** 2.2; g += (d[i + 1] / 255) ** 2.2; b += (d[i + 2] / 255) ** 2.2; n++; }
+  return new THREE.Vector3(r / n, g / n, b / n);
+}
 // ---------- Менеджер ----------
 export class Gfx {
   // tex — детализация текстур: 0 — низкая, 1 — высокая, 2 — ультра (вдвое больше)
@@ -64,7 +70,7 @@ export class Gfx {
     this.renderer = renderer;
     this.q = quality;
     this.texK = tex >= 2 ? 2 : tex <= 0 ? 0.5 : 1;
-    this.aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+    this.sharp = []; // [текстура, доля] — чёткость под острым углом зависит от уровня графики
     this.cache = {};
     this.time = { value: 0 };
     this.wind = { value: 1 };
@@ -76,8 +82,11 @@ export class Gfx {
     this.live = new Set(); // все материалы с шейдерными уровнями качества
     this.msaa = true;
   }
+  // Анизотропная фильтрация: на телефоне дорога, на мощной карте почти бесплатна. k — доля: уклонам хватает половины
+  aniso(k = 1) { return Math.min(this.renderer.capabilities.getMaxAnisotropy(), Math.max(2, [2, 4, 8, 16][clamp(this.q, 0, 3)] * k)); }
+  tex(data, size, srgb, k = 1) { const t = dataTex(data, size, srgb, this.aniso(k)); this.sharp.push([t, k]); return t; }
   get noise() { return this.cache.noise || (this.cache.noise = dataTex(noiseData(256), 256, false, 4)); }
-  get grit() { return this.cache.grit || (this.cache.grit = dataTex(gritData(this.texK < 1 ? 256 : 512), this.texK < 1 ? 256 : 512, false, this.aniso)); }
+  get grit() { return this.cache.grit || (this.cache.grit = this.tex(gritData(this.texK < 1 ? 256 : 512), this.texK < 1 ? 256 : 512, false, 0.5)); }
   alt(kind) { return this.alts[kind] || (this.alts[kind] = { value: this.altOf(kind) }); }
   altOf(kind) {
     const a = (this.theme === 'winter' && ALT_WINTER[kind]) || TP_ALT[kind] || [1, 1, 1, 0];
@@ -104,6 +113,7 @@ export class Gfx {
   // Смена настроек на ходу: уровень шейдеров и мягкие края листвы (нужно MSAA)
   setQuality(q, msaa) {
     this.q = q; this.msaa = msaa;
+    for (const [t, k] of this.sharp) { const a = this.aniso(k); if (t.anisotropy !== a) { t.anisotropy = a; t.needsUpdate = true; } }
     for (const m of this.live) { m.tune(); m.needsUpdate = true; }
   }
   track(m, tune) {
@@ -114,7 +124,7 @@ export class Gfx {
   }
   detail(kind) {
     const key = 'd_' + kind;
-    if (!this.cache[key]) { const s = Math.round((TP_SIZE[kind] || 512) * this.texK); this.cache[key] = dataTex(detailData(kind, s, 500 + kind.charCodeAt(0) * 7), s, false, this.aniso); }
+    if (!this.cache[key]) { const s = Math.round((TP_SIZE[kind] || 512) * this.texK); this.cache[key] = this.tex(detailData(kind, s, 500 + kind.charCodeAt(0) * 7), s, false); }
     return this.cache[key];
   }
   // Слои земли: четыре цветные текстуры (в альфе высота) и две с уклонами
@@ -123,8 +133,9 @@ export class Gfx {
     if (this.cache[key]) return this.cache[key];
     const s = Math.round(512 * this.texK), L = layers.map((k) => terrainLayer(k, s, 1000 + k.length * 37)), tile = 1 / 0.21;
     return (this.cache[key] = {
-      col: L.map((l) => dataTex(l.data, s, true, this.aniso)),
-      slope: [0, 2].map((i) => dataTex(slopePair(s, L[i], L[i + 1], tile), s, false, this.aniso)),
+      col: L.map((l) => this.tex(l.data, s, true)),
+      slope: [0, 2].map((i) => this.tex(slopePair(s, L[i], L[i + 1], tile), s, false, 0.5)),
+      avg: L.map((l) => meanColor(l.data)),
     });
   }
   foliage(kind) {
@@ -337,7 +348,7 @@ export class Gfx {
     const U = {
       tL0: { value: G.col[0] }, tL1: { value: G.col[1] }, tL2: { value: G.col[2] }, tL3: { value: G.col[3] }, tN01: { value: G.slope[0] }, tN23: { value: G.slope[1] },
       uRough: { value: new THREE.Vector4(...(opts.rough || [0.95, 0.7, 0.9, 0.85])) }, uMicro: { value: new THREE.Vector4(...(opts.micro || [0.5, 0.9, 1, 0.8])) },
-      uWet: this.wet, uCloud: this.cloud, uNoise: { value: this.noise }, uGrit: { value: this.grit },
+      uWet: this.wet, uCloud: this.cloud, uNoise: { value: this.noise }, uGrit: { value: this.grit }, uAvg: { value: G.avg },
     };
     m.defines = {};
     m.onBeforeCompile = (sh) => {
@@ -348,7 +359,7 @@ export class Gfx {
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
           uniform sampler2D tL0; uniform sampler2D tL1; uniform sampler2D tL2; uniform sampler2D tL3; uniform sampler2D tN01; uniform sampler2D tN23; uniform sampler2D uGrit;
-          uniform vec4 uRough; uniform vec4 uMicro; uniform float uWet;
+          uniform vec4 uRough; uniform vec4 uMicro; uniform float uWet; uniform vec3 uAvg[4];
           varying vec4 vSplat; varying vec3 vGround; varying vec3 vGN;
           ${CLOUD_PARS}`)
         .replace('#include <map_fragment>', `
@@ -367,27 +378,29 @@ export class Gfx {
             bw = max(bw - (max(max(bw.x, bw.y), max(bw.z, bw.w)) - 0.24), 0.0) * gOn; bw /= max(1e-3, dot(bw, vec4(1.0)));
             gH = dot(bw, vec4(c0.a, c1.a, c2.a, c3.a));
             vec2 gs = vec2(0.0);
+            #if TERRAIN_HQ == 1
+              float gRel = 1.0 - smoothstep(110.0, 150.0, gDist);
+            #else
+              float gRel = 1.0 - smoothstep(32.0, 48.0, gDist); // дальше неровности мельче пикселя — не читаем
+            #endif
+            if (gRel > 0.01) {
             if (bw.x + bw.y > 0.01) { vec4 n = textureGrad(tN01, gp.xz, gX.xz, gY.xz) * 2.0 - 1.0; gs += n.xy * bw.x + n.zw * bw.y; }
             if (bw.z + bw.w > 0.01) { vec4 n = textureGrad(tN23, gp.xz, gX.xz, gY.xz) * 2.0 - 1.0; gs += n.xy * bw.z + n.zw * bw.w; }
             gs /= sqrt(max(0.15, 1.0 - dot(gs, gs)));
-            gG = vec3(gs.x, 0.0, gs.y);
+            gG = vec3(gs.x, 0.0, gs.y) * gRel;
+            }
           #endif
           #if TERRAIN_HQ == 1
             // Вдали мелкий узор сменяется крупным — повторение текстуры не бросается в глаза
-            float gFar = 0.1 + 0.5 * smoothstep(8.0, 50.0, gDist);
+            float gFar = (0.1 + 0.5 * smoothstep(8.0, 50.0, gDist)) * (1.0 - smoothstep(180.0, 260.0, gDist));
             vec2 gB = vGround.xz * 0.047 + vec2(0.37, 0.11), gBx = gX.xz * 0.2238, gBy = gY.xz * 0.2238;
-            if (bw.x > 0.01) c0.rgb = mix(c0.rgb, textureGrad(tL0, gB, gBx, gBy).rgb, gFar);
-            if (bw.y > 0.01) c1.rgb = mix(c1.rgb, textureGrad(tL1, gB, gBx, gBy).rgb, gFar);
+            if (bw.x > 0.01 && gFar > 0.01) c0.rgb = mix(c0.rgb, textureGrad(tL0, gB, gBx, gBy).rgb, gFar);
+            if (bw.y > 0.01 && gFar > 0.01) c1.rgb = mix(c1.rgb, textureGrad(tL1, gB, gBx, gBy).rgb, gFar);
           #endif
           // Совсем далеко рисунок не различить — остаётся средний цвет слоя, без сетки повторов
           float gAvg = 0.9 * smoothstep(80.0, 280.0, gDist);
-          if (gAvg > 0.01) {
-            if (bw.x > 0.01) c0.rgb = mix(c0.rgb, textureLod(tL0, gp.xz, 8.0).rgb, gAvg);
-            if (bw.y > 0.01) c1.rgb = mix(c1.rgb, textureLod(tL1, gp.xz, 8.0).rgb, gAvg);
-            if (bw.z > 0.01) c2.rgb = mix(c2.rgb, textureLod(tL2, gp.xz, 8.0).rgb, gAvg);
-            if (bw.w > 0.01) c3.rgb = mix(c3.rgb, textureLod(tL3, gp.xz, 8.0).rgb, gAvg);
-            gG *= 1.0 - gAvg; gH = mix(gH, 0.5, gAvg);
-          }
+          c0.rgb = mix(c0.rgb, uAvg[0], gAvg); c1.rgb = mix(c1.rgb, uAvg[1], gAvg); c2.rgb = mix(c2.rgb, uAvg[2], gAvg); c3.rgb = mix(c3.rgb, uAvg[3], gAvg);
+          gG *= 1.0 - gAvg; gH = mix(gH, 0.5, gAvg);
           vec3 tcol = c0.rgb * bw.x + c1.rgb * bw.y + c2.rgb * bw.z + c3.rgb * bw.w;
           #if TERRAIN_HQ == 1
             float gSteep = (1.0 - smoothstep(0.62, 0.8, normalize(vGN).y)) * (1.0 - gAvg);
