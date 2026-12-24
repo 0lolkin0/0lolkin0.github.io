@@ -405,8 +405,9 @@ export class Hud {
       }
       if (ads < 0.5) { c.fillStyle = 'rgba(255,255,255,0.85)'; c.fillRect(cx - 1.2 * D, cy - 1.2 * D, 2.4 * D, 2.4 * D); }
     } else if (p.crew && (!g.tankZoom || p.vehicle.cfg.static)) {
-      // Прицел танка: перекрестье с разрывом, дальность до точки прицеливания
-      c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 2 * D;
+      // Прицел танка: перекрестье с разрывом, дальность до точки прицеливания. Ствол навёлся — кольцо зеленеет
+      const aimed = !p.vehicle.cfg.air && this.gunMark(c, p.vehicle, cx, cy, D);
+      c.strokeStyle = aimed ? 'rgba(165,255,170,0.95)' : 'rgba(255,255,255,0.9)'; c.lineWidth = 2 * D;
       c.beginPath();
       c.arc(cx, cy, 22 * D, 0, TAU);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(cx + dx * 8 * D, cy + dy * 8 * D); c.lineTo(cx + dx * 30 * D, cy + dy * 30 * D); }
@@ -415,7 +416,7 @@ export class Hud {
       const v = p.vehicle;
       if (v.cfg.air) this.bombSight(c, v, W, H, D);
       if (g.tankAimDist) { c.font = `600 ${11 * D}px Oswald, sans-serif`; c.fillText(Math.round(g.tankAimDist) + ' м', cx + 44 * D, cy - 10 * D); }
-      if (g.tankAim) {
+      if (g.tankAim && v.cfg.air) {
         const pt = this.project(g.tankAim.x, g.tankAim.y, g.tankAim.z);
         if (pt) {
           c.strokeStyle = v.reload > 0 ? 'rgba(255,120,80,0.9)' : 'rgba(120,255,140,0.95)';
@@ -433,6 +434,7 @@ export class Hud {
         c.beginPath(); c.arc(cx, cy, 20 * D, -Math.PI / 2, -Math.PI / 2 + (1 - wait) * TAU); c.stroke();
       }
     }
+    if (p.state === 'alive' && p.crew && g.tankZoom && !p.vehicle.cfg.static && !p.vehicle.cfg.air) this.gunMark(c, p.vehicle, cx, cy, D);
     // Попадания
     for (let i = this.hits.length - 1; i >= 0; i--) {
       const h = this.hits[i];
@@ -459,6 +461,22 @@ export class Hud {
       c.arc(cx, cy, R, ang - 0.32, ang + 0.32);
       c.stroke();
     }
+  }
+  // Куда попадёт выстрел прямо сейчас. Башня доворачивается — кружок догоняет перекрестие и сливается с ним.
+  // Если навелись, а он в стороне — на пути преграда или ствол ниже не опускается: показываем, где на самом деле взорвётся
+  gunMark(c, v, cx, cy, D) {
+    const g = this.g, A = g.tankAim, pt = A && this.project(A.x, A.y, A.z);
+    if (!pt) return false;
+    const off = Math.hypot(pt[0] - cx, pt[1] - cy), near = (g.tankZoom ? 13 : 8) * D;
+    if (g.tankLock && off < near) return true;
+    const [x, y] = pt, r = 7 * D;
+    c.lineWidth = 4 * D; c.strokeStyle = 'rgba(20,14,8,0.55)'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke();
+    c.lineWidth = 2 * D; c.strokeStyle = g.tankLock ? 'rgba(255,150,60,0.98)' : 'rgba(255,255,255,0.85)'; c.stroke();
+    if (g.tankLock) {
+      c.beginPath(); c.moveTo(x - r * 0.7, y - r * 0.7); c.lineTo(x + r * 0.7, y + r * 0.7); c.stroke();
+      c.font = `600 ${11 * D}px Oswald, sans-serif`; c.fillStyle = 'rgba(255,190,130,0.98)'; c.fillText((v.wantPitch || 0) < v.gunPitch - 0.02 ? 'ствол ниже не опускается' : 'преграда', x, y + r + 10 * D);
+    } else { c.fillStyle = c.strokeStyle; c.fillRect(x - D, y - D, 2 * D, 2 * D); }
+    return false;
   }
   // Подкова — свободный конь
   shoe(c, x, y, a, color) {
@@ -673,12 +691,7 @@ export class Hud {
       c.beginPath(); c.moveTo(cx - R, cy); c.lineTo(cx - 40, cy); c.moveTo(cx + 40, cy); c.lineTo(cx + R, cy); c.stroke();
       c.beginPath(); c.moveTo(cx - 18, cy + 14); c.lineTo(cx, cy); c.lineTo(cx + 18, cy + 14); c.stroke();
       c.lineWidth = 1.5;
-      c.font = '600 11px Oswald, sans-serif'; c.textAlign = 'left'; c.textBaseline = 'middle';
-      for (let i = 1; i <= 5; i++) {
-        const y = cy + i * R * 0.09;
-        c.beginPath(); c.moveTo(cx - 10, y); c.lineTo(cx + 10, y); c.stroke();
-        c.fillText(String(i * 100), cx + 14, y);
-      }
+      c.beginPath(); c.moveTo(cx, cy + 40); c.lineTo(cx, cy + R); c.stroke(); // поправку на дальность пушка берёт сама
       for (let i = -3; i <= 3; i++) if (i) { c.beginPath(); c.moveTo(cx + i * R * 0.18, cy - 6); c.lineTo(cx + i * R * 0.18, cy + 6); c.stroke(); }
     }
   }

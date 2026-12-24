@@ -1,13 +1,13 @@
 // Техника: лёгкий и тяжёлый танки, броневик, зенитка и бипланы для атмосферы
 import * as THREE from './three.module.min.js';
-import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, pbr, mend } from './util.js';
+import { GeoBuilder, clamp, lerp, angleDiff, DEG, TAU, rand, pbr, mend, dirFromYawPitch } from './util.js';
 import { TEAMS } from './config.js';
 import { profile, lathe, latheZ, capsule } from './models.js';
 import { PLAY, bagGeo } from './world.js';
 import { planeGeo } from './aircraft.js';
 
 const _push = {};
-const _v = new THREE.Vector3(), _d = new THREE.Vector3();
+const _v = new THREE.Vector3(), _d = new THREE.Vector3(), _hq = new THREE.Quaternion(), _he = new THREE.Euler();
 
 // Модели танков: боковые профили, выдавленные по ширине, катки, гусеничные траки, заклёпки и навесное
 const M = GeoBuilder.mat;
@@ -390,6 +390,15 @@ export const VEHICLES = {
   },
 };
 
+// Угол возвышения, при котором снаряд со скоростью v прилетит в точку на dh метров дальше и dy выше (низкая траектория)
+export const shellGrav = (sh) => (sh && sh.flak ? 3 : 9.8);
+export function arcPitch(dh, dy, v, grav) {
+  const v2 = v * v, D = v2 * v2 - grav * (grav * dh * dh + 2 * dy * v2);
+  return D > 0 && dh > 0.1 ? Math.atan((v2 - Math.sqrt(D)) / (grav * dh)) : Math.atan2(dy, dh);
+}
+const _e2 = new THREE.Vector3();
+// Насколько ствол опускается ниже башни: врага у самых гусениц тоже можно достать
+const PMIN = -0.45;
 export class Tank {
   constructor(game, team, spawn, type = 'light') {
     this.game = game;
@@ -453,6 +462,16 @@ export class Tank {
   get moving() { return Math.abs(this.speed) > 0.5; }
   get forwardX() { return -Math.sin(this.yaw); }
   get forwardZ() { return -Math.cos(this.yaw); }
+  // Направление в мире → поворот башни и подъём ствола относительно корпуса. Корпус стоит на склоне под любым углом,
+  // поэтому вычитать его тангаж нельзя: у башни, повёрнутой вбок или назад, ствол смотрел бы совсем не туда
+  toHull(yaw, pitch) {
+    _hq.setFromEuler(_he.set(this.pitch, this.yaw, this.roll, 'YXZ')).invert();
+    dirFromYawPitch(yaw, pitch, _d).applyQuaternion(_hq);
+    this.wantYaw = Math.atan2(-_d.x, -_d.z);
+    this.wantPitch = Math.asin(clamp(_d.y, -1, 1));
+  }
+  // На сколько ствол ещё не довёрнут до цели, в радианах
+  get aimLag() { return Math.hypot(angleDiff(this.turretYaw - this.yaw, this.wantYaw || 0), this.gunPitch - clamp(this.wantPitch || 0, this.cfg.pmin ?? PMIN, this.cfg.pmax ?? 0.4)); }
   muzzle(out) {
     this.gun.updateWorldMatrix(true, false);
     return out.set(0, 0, this.cfg.muzzleZ).applyMatrix4(this.gun.matrixWorld);
@@ -574,9 +593,9 @@ export class Tank {
     this.pitch = clamp(this.pitch + this.pitchV * dt, -0.7, 0.7);
     this.roll = clamp(this.roll + this.rollV * dt, -0.7, 0.7);
     // Наводка башни
-    const dy = angleDiff(this.turretYaw, inp.aimYaw);
-    this.turretYaw += clamp(dy, -cfg.turretTurn * dt, cfg.turretTurn * dt);
-    const pTarget = clamp(inp.aimPitch - this.pitch, cfg.pmin ?? -0.15, cfg.pmax ?? 0.4), pv = (cfg.pitchV ?? 0.9) * dt;
+    this.toHull(inp.aimYaw, inp.aimPitch);
+    this.turretYaw += clamp(angleDiff(this.turretYaw - this.yaw, this.wantYaw), -cfg.turretTurn * dt, cfg.turretTurn * dt);
+    const pTarget = clamp(this.wantPitch, cfg.pmin ?? PMIN, cfg.pmax ?? 0.4), pv = (cfg.pitchV ?? 0.9) * dt;
     this.gunPitch += clamp(pTarget - this.gunPitch, -pv, pv);
     this.reload -= dt; this.mgCd -= dt;
     this.recoil = Math.max(0, this.recoil - dt * 2.5);
@@ -608,6 +627,17 @@ export class Tank {
     this.gunPivot.rotation.set(this.gunPitch, 0, 0);
     this.gun.position.z = this.recoil * 0.35;
   }
+  // Куда полетит выстрел. Пока ствол доворачивается — туда, куда он смотрит; когда навёлся — точно в точку под перекрестием
+  // aimAt — эта точка (у игрока), v — скорость снаряда: по дуге он прилетает туда же, пуля летит прямо
+  aimedDir(out, m, v) {
+    this.gunDir(out);
+    const p = this.aimAt;
+    if (!p || !this.driver || !this.driver.isPlayer) return out;
+    const dx = p.x - m.x, dy = p.y - m.y, dz = p.z - m.z, dh = Math.hypot(dx, dz);
+    if (dh * dh + dy * dy < 2) return out;
+    dirFromYawPitch(Math.atan2(-dx, -dz), v ? arcPitch(dh, dy, v, shellGrav(this.cfg.shell)) : Math.atan2(dy, dh), _e2);
+    return out.dot(_e2) > 0.9994 ? out.copy(_e2) : out; // навёлся с точностью до двух градусов
+  }
   fireCannon() {
     const g = this.game;
     this.reload = this.cfg.reload;
@@ -615,8 +645,8 @@ export class Tank {
     // Отдача качает корпус в сторону, противоположную выстрелу
     const rel = angleDiff(this.yaw, this.turretYaw), kick = this.cfg.static ? 0.55 : 2.2 / this.cfg.mass;
     this.pitchV += Math.cos(rel) * kick; this.rollV -= Math.sin(rel) * kick;
-    const m = this.muzzle(_v.clone());
-    const d = this.gunDir(_d);
+    const m = this.muzzle(_v.clone()), sh = this.cfg.shell;
+    const d = this.aimedDir(_d, m, sh.speed || 150);
     g.combat.spawnShell(this, m, d);
     g.effects.muzzle(m.x, m.y, m.z, d.x, d.y, d.z, true);
     for (let i = 0; i < 4; i++) g.effects.smokePuff(m.x + d.x * i * 0.6, m.y, m.z + d.z * i * 0.6, 0.8);
@@ -628,12 +658,11 @@ export class Tank {
   fireMG() {
     const g = this.game, mg = this.cfg.mg;
     this.mgCd = mg.cd;
-    const m = this.muzzle(_v.clone());
+    const m = this.muzzle(_v.clone()), d = this.aimedDir(_d.clone(), m, 0), by = this.driver;
     m.y -= 0.02;
-    const d = this.gunDir(_d.clone());
-    const sp = 1.8 * DEG;
-    d.x += (Math.random() - 0.5) * sp * 2; d.y += (Math.random() - 0.5) * sp * 2; d.z += (Math.random() - 0.5) * sp * 2;
-    d.normalize();
+    // Пулемёт на станке бьёт кучно; длинная очередь понемногу разбрасывает. Боты стреляют хуже игрока
+    this.heat = Math.min(1, (g.time - (this.mgAt ?? -9) < 0.35 ? this.heat || 0 : 0) + 0.035); this.mgAt = g.time;
+    g.combat.spreadDir(d, (by && by.isPlayer && !by.bot ? 0.22 + this.heat * 0.4 : 1.7 * g.diff.spreadMul) * DEG, d);
     g.combat.mgShot(this.driver, this, m, d, mg.dmg, 170);
     g.audio.shot('mg', m.x, m.y, m.z, this.driver && this.driver.isPlayer);
   }

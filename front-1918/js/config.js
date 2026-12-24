@@ -132,6 +132,19 @@ export const WEAPONS = {
   },
 };
 
+// Кучность по стойке: spread — во сколько раз меняется разброс, recoil — отдача. Лёжа ствол лежит на земле, стоя гуляет
+// в руках, на бегу прицелиться нельзя. rest — у пулемётов с сошками и ПТР, когда они стоят на земле (лёжа)
+export const STANCE = {
+  stand: { spread: 1, recoil: 1 },
+  crouch: { spread: 0.66, recoil: 0.72 },
+  prone: { spread: 0.4, recoil: 0.45 },
+  rest: { spread: 0.3, recoil: 0.26 },
+  walk: { recoil: 1.15 },
+  run: { spread: 1.7, add: 3.4, recoil: 1.55 },
+  air: { spread: 2, add: 1.5, recoil: 1.4 },
+};
+export const BIPOD = new Set(['lmg', 'hmg', 'atr']);
+
 // Прицелы. zoom — кратность; у открытого прицела кратность берётся из оружия (ironZoom)
 export const SIGHTS = {
   iron: { id: 'iron', name: 'Открытый прицел', optic: false },
@@ -147,8 +160,9 @@ export function sightZoom(w, sightId) {
 
 export const GADGETS = {
   at: { id: 'at', name: 'Противотанковая граната', short: 'ПТ-граната' },
-  medkit: { id: 'medkit', name: 'Медицинская сумка', short: 'Аптечка' },
-  ammo: { id: 'ammo', name: 'Ящик с патронами', short: 'Патроны' },
+  // refill — через сколько секунд сумка снова полна: аптечки и патроны не кончаются насовсем
+  medkit: { id: 'medkit', name: 'Медицинская сумка', short: 'Аптечка', refill: 22 },
+  ammo: { id: 'ammo', name: 'Ящик с патронами', short: 'Патроны', refill: 22 },
   flare: { id: 'flare', name: 'Сигнальная ракета', short: 'Ракета' },
 };
 

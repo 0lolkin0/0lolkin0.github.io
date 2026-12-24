@@ -6,7 +6,7 @@ const _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3(), _c3 = new THREE.Vect
 
 const _d = new THREE.Vector3(), _o = new THREE.Vector3(), _m = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
 const _hit = {}, _shape = {};
-const _pd = new THREE.Vector3();
+const _pd = new THREE.Vector3(), _sv = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 function projGeo(type, team) {
@@ -161,7 +161,7 @@ export class Combat {
     }
     g.audio.shot(w.snd, _m.x, _m.y, _m.z, s.isPlayer);
     if (s.isPlayer) {
-      const k = lerp(1, 0.7, s.adsT) * lerp(1, 0.8, s.crouchT) * lerp(1, 0.7, s.proneT);
+      const k = s.recoilMul;
       s.recoilP += w.recoil * rand(0.85, 1.15) * DEG * k;
       s.recoilY += rand(-1, 1) * w.recoilYaw * DEG * k;
       g.viewmodel.kick(w);
@@ -361,7 +361,7 @@ export class Combat {
   // ---------- Штык ----------
   melee(s, charge) {
     const g = this.g;
-    g.audio.melee();
+    if (!charge) g.audio.melee(s.pos.x, s.pos.y + 1.2, s.pos.z, s.isPlayer);
     const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
     let best = null, bd = charge ? 1.9 : 2.5;
     for (const o of g.soldiers) {
@@ -374,13 +374,14 @@ export class Combat {
     }
     if (!best) return false;
     this.damage(best, 200, s, 'melee', false, fx, fz, false);
+    g.audio.stab(best.pos.x, best.pos.y + 1, best.pos.z, s.isPlayer);
     g.effects.blood(best.pos.x, best.pos.y + 1.1, best.pos.z, fx, 0.2, fz);
     return true;
   }
   // Сабля всадника: достаёт дальше штыка и бьёт в обе стороны от коня
   sabre(s) {
     const g = this.g, fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
-    g.audio.melee();
+    g.audio.melee(s.pos.x, s.pos.y + 1.4, s.pos.z, s.isPlayer);
     let n = 0;
     for (const o of g.soldiers) {
       if (o.team === s.team || o.state !== 'alive' || o.inside) continue;
@@ -420,7 +421,7 @@ export class Combat {
     const vel = _d.clone().multiplyScalar(spec.speed);
     vel.x += s.vel.x * 0.5; vel.z += s.vel.z * 0.5;
     this.addProjectile({ type, owner: s, team: s.team, pos: o, vel, fuse: spec.fuse ?? 6, age: 0, rest: false });
-    g.audio.throwSnd();
+    g.audio.throwSnd(o.x, o.y, o.z, s.isPlayer);
   }
   spawnShell(tank, pos, dir) {
     const sh = tank.cfg.shell;
@@ -445,11 +446,14 @@ export class Combat {
       if (!p.rest) {
         const grav = p.type === 'gl' ? 13 : p.type === 'shell' ? 9.8 : p.type === 'bomb' ? 12 : p.type === 'flak' ? 3 : 13;
         if (p.type === 'flak' && this.flakNear(p, dt)) { this.removeProj(i); continue; }
-        p.vel.y -= grav * dt;
-        const sp = p.vel.length();
+        // Шаг — по средней за кадр скорости: дуга получается одной и той же при любом числе кадров в секунду
+        const vy = p.vel.y - grav * dt;
+        p.vel.y -= grav * dt * 0.5;
+        _sv.copy(p.vel); p.vel.y = vy;
+        const sp = _sv.length();
         const step = sp * dt;
         if (step > 1e-4) {
-          _d.copy(p.vel).divideScalar(sp);
+          _d.copy(_sv).divideScalar(sp);
           // Прямое попадание снаряда/ПТ-гранаты в технику или солдата
           let tHit = w.raycast(p.pos.x, p.pos.y, p.pos.z, _d.x, _d.y, _d.z, step, _hit);
           let directV = null;
@@ -485,7 +489,7 @@ export class Combat {
               this.removeProj(i);
               continue;
             }
-          } else p.pos.addScaledVector(p.vel, dt);
+          } else p.pos.addScaledVector(_sv, dt);
         }
         if (p.type === 'flare' && p.age > 1.6 && !p.burning) { p.burning = true; p.burn = GRENADE.flare.time; p.vel.set(0, 0, 0); p.rest = true; }
         if (p.type === 'flare') g.effects.flareGlow(p.pos.x, p.pos.y, p.pos.z);
@@ -505,6 +509,18 @@ export class Combat {
         if (p.type === 'shell' || p.type === 'bomb' || p.type === 'gl' || p.type === 'flak') p.mesh.lookAt(_m.copy(p.pos).add(p.vel));
       }
     }
+  }
+  // Где разорвётся снаряд, выпущенный из точки m по направлению d: летим по дуге отрезками до первого препятствия
+  shellPath(m, d, v, grav, by, out) {
+    let x = m.x, y = m.y, z = m.z, vy = d.y * v;
+    const vx = d.x * v, vz = d.z * v, h = 0.07;
+    for (let i = 0; i < 40; i++) {
+      const sy = vy - grav * h * 0.5, L = Math.hypot(vx, sy, vz), step = L * h, t = this.trace(by, by.team, x, y, z, vx / L, sy / L, vz / L, step).t;
+      if (t <= step) return out.set(x + (vx / L) * t, y + (sy / L) * t, z + (vz / L) * t);
+      x += vx * h; y += sy * h; z += vz * h; vy -= grav * h;
+      if (Math.abs(x) > 260 || Math.abs(z) > 260) break;
+    }
+    return out.set(x, y, z);
   }
   // Зенитный снаряд рвётся, когда проходит рядом с самолётом или дирижаблем
   flakNear(p, dt) {
@@ -651,21 +667,32 @@ export class Combat {
       if (d.owner === s && d.type === type) { g.scene.remove(d.mesh); this.deployables.splice(i, 1); }
     }
     const fx = -Math.sin(s.yaw), fz = -Math.cos(s.yaw);
-    let x = s.pos.x + fx * 0.9, z = s.pos.z + fz * 0.9;
-    if (w.blockedAt(x, z, s.pos.y, 0.3)) { x = s.pos.x; z = s.pos.z; }
+    let x = s.pos.x + fx * 1.7, z = s.pos.z + fz * 1.7;
+    if (w.blockedAt(x, z, s.pos.y, 0.3) || !w.los(s.pos.x, s.eyeY - 0.3, s.pos.z, x, s.pos.y + 0.5, z)) { x = s.pos.x + fx * 0.5; z = s.pos.z + fz * 0.5; if (w.blockedAt(x, z, s.pos.y, 0.3)) { x = s.pos.x; z = s.pos.z; } }
     const y = w.groundAt(x, z, s.pos.y + 0.3);
     const mesh = new THREE.Mesh(this.geo('crate_' + type, () => crateGeo(type)), this.mat);
     mesh.position.set(x, y, z);
     mesh.rotation.y = s.yaw;
     mesh.castShadow = true;
     g.scene.add(mesh);
-    this.deployables.push({ type, owner: s, team: s.team, x, y, z, t: 30, tick: 0, n: 0, mesh });
-    g.audio.throwSnd();
+    // Полёт из рук: полсекунды по дуге, потом сумка лежит и работает
+    const d = { type, owner: s, team: s.team, x, y, z, t: 30, tick: 0.5, n: 0, mesh, fly: 0.45, from: [s.pos.x + fx * 0.4, s.eyeY - 0.35, s.pos.z + fz * 0.4], yaw: s.yaw };
+    this.deployables.push(d);
+    this.flyDrop(d, 0);
+    g.audio.throwSnd(x, y, z, s.isPlayer);
+  }
+  flyDrop(d, dt) {
+    d.fly = Math.max(0, d.fly - dt);
+    const k = 1 - d.fly / 0.45, m = d.mesh, f = d.from;
+    m.position.set(lerp(f[0], d.x, k), lerp(f[1], d.y, k * k) + Math.sin(k * Math.PI) * 0.18, lerp(f[2], d.z, k));
+    m.rotation.set((1 - k) * 1.4, d.yaw + (1 - k) * 0.8, (1 - k) * 0.5);
+    if (d.fly <= 0) { m.position.set(d.x, d.y, d.z); m.rotation.set(0, d.yaw, 0); this.g.audio.dive(d.x, d.y, d.z, d.owner.isPlayer, 0.5); this.g.effects.dust(d.x, d.y + 0.1, d.z, 0.35); }
   }
   updateDeployables(dt) {
     const g = this.g;
     for (let i = this.deployables.length - 1; i >= 0; i--) {
       const d = this.deployables[i];
+      if (d.fly > 0) this.flyDrop(d, dt);
       d.t -= dt;
       if (d.t <= 0 || d.owner.state === 'dead' && d.t < 20) { g.scene.remove(d.mesh); this.deployables.splice(i, 1); continue; }
       d.tick -= dt;

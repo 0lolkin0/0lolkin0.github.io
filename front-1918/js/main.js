@@ -7,7 +7,7 @@ import { GameAudio } from './audio.js';
 import { Soldier } from './soldier.js';
 import { SoldierRenderer } from './troops.js';
 import { BotBrain } from './ai.js';
-import { Tank, Biplane } from './vehicles.js';
+import { Tank, Biplane, arcPitch, shellGrav } from './vehicles.js';
 import { Airship, AirshipModel } from './airship.js';
 import { Plane, Chutes } from './aircraft.js';
 import { Combat } from './combat.js';
@@ -1180,8 +1180,10 @@ class Game {
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
     p.input.mx = fx * -inp.my + rx * inp.mx;
     p.input.mz = fz * -inp.my + rz * inp.mx;
-    // Бег поднимает с колена и с земли; прицел бег прерывает
-    if (inp.sprint && !inp.ads && (this.input.crouch || this.input.prone) && Math.hypot(inp.mx, inp.my) > 0.5) { this.input.setCrouch(false); this.input.setProne(false); }
+    // Бег поднимает с колена и с земли, но только если его начали заново: с разбега можно лечь, не отпуская Shift
+    const run = inp.sprint && !inp.ads && Math.hypot(inp.mx, inp.my) > 0.5;
+    if (run && !this.wasRun && (this.input.crouch || this.input.prone)) { this.input.setCrouch(false); this.input.setProne(false); }
+    this.wasRun = run;
     p.input.sprint = inp.sprint;
     p.input.fire = inp.fire;
     p.input.ads = inp.ads;
@@ -1349,22 +1351,25 @@ class Game {
       p.pitch = 0;
       return;
     }
-    // Куда смотрит камера — туда наводится башня
-    const cam = this.camera;
-    cam.getWorldDirection(_d);
-    const hit = this.world.raycast(cam.position.x, cam.position.y, cam.position.z, _d.x, _d.y, _d.z, 300, null);
-    const dist = Math.min(hit, 300);
-    _v.copy(cam.position).addScaledVector(_d, dist);
-    const m = t.muzzle(_v2);
-    const dx = _v.x - m.x, dz = _v.z - m.z, dh = Math.hypot(dx, dz);
-    const drop = t.cfg.aa ? 0 : 0.5 * 9.8 * (dh / 150) ** 2;
-    t.input.aimYaw = yawTo(dx, dz);
-    t.input.aimPitch = Math.atan2(_v.y - m.y + drop, dh);
-    // Точка, куда реально смотрит ствол
-    t.gunDir(_d);
-    const gh = this.world.raycast(m.x, m.y, m.z, _d.x, _d.y, _d.z, 250, null);
-    this.tankAim = (this.tankAim || new THREE.Vector3()).copy(m).addScaledVector(_d, Math.min(gh, 250));
-    this.tankAimDist = dist < 300 ? dist : 0;
+    // Точка под перекрестием — земля, стена, враг или его машина. Луч начинаем у самой башни: дерево между камерой
+    // и танком прицелу не мешает
+    const c = this.camera.position, sh = t.cfg.shell, v = sh ? sh.speed || 150 : 0;
+    this.camera.getWorldDirection(_d);
+    t.gunPivot.getWorldPosition(_v2);
+    const near = Math.max(0, (_v2.x - c.x) * _d.x + (_v2.y - c.y) * _d.y + (_v2.z - c.z) * _d.z + (t.cfg.static ? 0.4 : 1));
+    const r = this.combat.trace(p, p.team, c.x + _d.x * near, c.y + _d.y * near, c.z + _d.z * near, _d.x, _d.y, _d.z, 400), far = Math.min(r.t, 400);
+    const at = (t.aimAt ||= new THREE.Vector3()).copy(c).addScaledVector(_d, near + far);
+    const dx = at.x - _v2.x, dz = at.z - _v2.z, dh = Math.hypot(dx, dz), up = Math.max(0.1, dh + t.cfg.muzzleZ);
+    t.input.aimYaw = dh > 0.3 ? yawTo(dx, dz) : this.camYaw;
+    // Снаряд летит по дуге от дула, ствол поднимаем ровно настолько, чтобы он пришёл в эту точку
+    t.input.aimPitch = v ? Math.atan2(at.y - _v2.y + (up * Math.tan(arcPitch(up, 0, v, shellGrav(sh)))), dh) : Math.atan2(at.y - _v2.y, dh);
+    // Метка ствола: куда попадёт выстрел прямо сейчас, пока башня доворачивается
+    const m = t.muzzle(_v2), A = (this.tankAim ||= new THREE.Vector3());
+    t.aimedDir(_d, m, v);
+    if (v) this.combat.shellPath(m, _d, v, shellGrav(sh), p, A);
+    else A.copy(m).addScaledVector(_d, Math.min(400, this.combat.trace(p, p.team, m.x, m.y, m.z, _d.x, _d.y, _d.z, 400).t));
+    this.tankAimDist = far < 400 ? near + far : 0;
+    this.tankLock = t.aimLag < 0.03;
     p.yaw = t.turretYaw;
   }
 

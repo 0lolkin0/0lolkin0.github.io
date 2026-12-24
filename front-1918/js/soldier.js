@@ -2,7 +2,7 @@
 // Внешний вид — в figure.js, позы и отрисовка — в troops.js
 import * as THREE from './three.module.min.js';
 import { clamp, lerp, DEG, TAU, dirFromYawPitch } from './util.js';
-import { TEAMS, WEAPONS, CLASS_BY_ID, SIGHTS, ELITES, sightZoom } from './config.js';
+import { TEAMS, WEAPONS, CLASS_BY_ID, SIGHTS, ELITES, GADGETS, STANCE, BIPOD, sightZoom } from './config.js';
 import { PLAY } from './world.js';
 import { GUN } from './models.js';
 
@@ -43,6 +43,7 @@ export class Soldier {
     this.recoilP = 0; this.recoilY = 0;
     this.switchT = 0;
     this.burnT = 0; this.sabreT = 0; this.chute = 0;
+    this.diveT = 0; this.slideT = 0; this.runK = 0; this.gadT = 0;
   }
   // wid — выбранное основное оружие класса (если не задано — первое из списка)
   setClass(id, wid) {
@@ -114,6 +115,7 @@ export class Soldier {
     this.gadgets = this.cls.gadgetCount;
     this.fireCd = 0; this.reloadT = 0; this.bloom = 0; this.switchT = 0;
     this.throwT = 0; this.meleeT = 0; this.meleeCd = 0; this.chargeT = 0; this.gadgetCd = 0;
+    this.diveT = 0; this.slideT = 0; this.runK = 0; this.gadT = 0;
     this.invuln = 2.0;
     this.damageLog.clear();
     this.lastDamage = -99;
@@ -186,12 +188,20 @@ export class Soldier {
     let mag = Math.min(1, Math.hypot(inp.mx, inp.mz));
     const charging = this.chargeT > 0;
     const wantProne = inp.prone && !charging && this.onGround && !(this.elite && this.elite.noProne);
-    let sprint = (inp.sprint || charging) && mag > 0.4 && !inp.fire && !inp.ads && this.throwT <= 0 && this.proneT < 0.2 && !wantProne;
+    let sprint = (inp.sprint || charging) && mag > 0.4 && !inp.fire && !inp.ads && !(inp.crouch && !charging) && this.throwT <= 0 && this.proneT < 0.2 && !wantProne;
     const crouch = inp.crouch && !sprint && !wantProne;
+    // С разбега на землю: бросок вперёд лёжа или короткий подкат на корточках — скорость гаснет не сразу
+    if (this.sprinting && !charging && this.onGround && this.diveT <= 0 && this.slideT <= 0) {
+      if (wantProne) { this.diveT = 0.55; this.dive(true); } else if (crouch) { this.slideT = 0.5; this.dive(false); }
+    }
+    if (this.diveT > 0) this.diveT -= dt;
+    if (this.slideT > 0) this.slideT -= dt;
     this.crouchT = clamp(this.crouchT + (crouch ? 6 : -6) * dt, 0, 1);
-    this.proneT = clamp(this.proneT + (wantProne ? 1.8 : -2.4) * dt, 0, 1);
+    this.proneT = clamp(this.proneT + (wantProne ? (this.diveT > 0 ? 3.6 : 1.8) : -2.4) * dt, 0, 1);
     this.aim(dt, charging);
     this.sprinting = sprint;
+    // Сбитое бегом дыхание: ещё полсекунды после остановки ствол гуляет
+    this.runK = sprint ? Math.min(1, this.runK + dt * 5) : Math.max(0, this.runK - dt * 2.2);
 
     // Скорость
     let speed = 4.3 * this.cls.speed * wpn.speedMul;
@@ -205,7 +215,7 @@ export class Soldier {
     let mx = inp.mx, mz = inp.mz;
     if (charging) { mx = -Math.sin(this.yaw); mz = -Math.cos(this.yaw); mag = 1; }
     const tvx = mx * speed, tvz = mz * speed;
-    const acc = this.onGround ? 12 : 2.5;
+    const acc = this.onGround ? (this.diveT > 0 ? 2.6 : this.slideT > 0 ? 3 : 12) : 2.5;
     const k = Math.min(1, acc * dt);
     this.vel.x += (tvx - this.vel.x) * k;
     this.vel.z += (tvz - this.vel.z) * k;
@@ -238,7 +248,7 @@ export class Soldier {
       if (Math.abs(p.z) > PLAY - 4) p.z -= Math.sign(p.z) * 11 * dt;
     } else { p.x = clamp(p.x, -PLAY, PLAY); p.z = clamp(p.z, -PLAY, PLAY); }
     this.applyGravity(dt);
-    if (this.onGround && charging === false) {
+    if (this.onGround && this.diveT <= 0 && this.slideT <= 0) {
       const moved = Math.hypot(p.x - ox, p.z - oz);
       this.walkPhase += moved * (sprint ? 1.9 : this.proneT > 0.5 ? 4.5 : 2.4);
       if (moved > 0.001) {
@@ -250,7 +260,7 @@ export class Soldier {
           else g.audio.step(p.x, p.y, p.z, false);
         }
       }
-    } else if (charging) this.walkPhase += dt * 14;
+    }
 
     this.handleWeapon(dt, sprint, charging);
     if (charging) g.combat.chargeCheck(this);
@@ -271,6 +281,9 @@ export class Soldier {
     if (this.meleeT > 0) this.meleeT -= dt;
     if (this.switchT > 0) this.switchT -= dt;
     if (this.sabreT > 0) this.sabreT -= dt;
+    // Аптечки и ящики с патронами пополняются сами
+    const refill = GADGETS[this.cls.gadget].refill;
+    if (refill && this.gadgets < this.cls.gadgetCount) { this.gadT += dt; if (this.gadT >= refill) { this.gadT = 0; this.gadgets++; } } else this.gadT = 0;
     if (inp.swap) { inp.swap = false; this.switchWeapon(); }
     this.bloom = Math.max(0, this.bloom - this.weapon.recover * dt);
     // Горит одежда: урон, пока пламя не погаснет
@@ -315,12 +328,12 @@ export class Soldier {
     }
     if (inp.reload) { inp.reload = false; this.startReload(); }
     if (this.mag === 0 && this.reserve > 0 && this.reloadT <= 0 && this.fireCd <= 0 && this.switchT <= 0) this.startReload();
-    if (inp.fire && this.reloadT <= 0 && this.fireCd <= 0 && this.throwT <= 0 && this.meleeT <= 0 && this.switchT <= 0 && !charging) {
+    if (inp.fire && this.reloadT <= 0 && this.fireCd <= 0 && this.throwT <= 0 && this.meleeT <= 0 && this.switchT <= 0 && this.diveT < 0.2 && !charging) {
       if (this.mag > 0) {
         g.combat.fireWeapon(this);
         this.mag--;
         this.fireCd = 60 / wpn.rpm;
-        this.bloom = Math.min(wpn.bloomMax, this.bloom + wpn.bloom);
+        this.bloom = Math.min(wpn.bloomMax, this.bloom + wpn.bloom * (0.35 + 0.65 * this.recoilMul));
         this.lastShot = g.time;
         this.spottedUntil = Math.max(this.spottedUntil, g.time + 2.2);
         if (wpn.cycle && this.isPlayer) g.audio.bolt();
@@ -349,7 +362,7 @@ export class Soldier {
       if (this.vehicle) {
         if (this.meleeCd <= 0) { this.meleeT = 0.45; this.meleeCd = 0.75; this.sabreT = 0.7; g.combat.sabre(this); }
       } else if (this.meleeCd <= 0 && this.proneT < 0.3) {
-        if (sprint && !charging) { this.chargeT = 1.5; this.meleeCd = 2.2; g.audio.melee(); }
+        if (sprint && !charging) { this.chargeT = 1.5; this.meleeCd = 2.2; g.audio.charge(this.pos.x, this.pos.y + 1, this.pos.z, this.isPlayer); }
         else if (!charging) { this.meleeT = 0.35; this.meleeCd = 0.9; g.combat.melee(this, false); }
       }
     }
@@ -417,15 +430,37 @@ export class Soldier {
     this.gadgetCd = 1.2;
     return true;
   }
+  // Бросок на землю с разбега
+  dive(prone) {
+    const g = this.game, own = this.isPlayer && !this.bot, l = Math.hypot(this.vel.x, this.vel.z) || 1, v = prone ? 7.6 : 7.2;
+    this.vel.x *= v / l; this.vel.z *= v / l;
+    this.adsT = 0;
+    g.audio.dive(this.pos.x, this.pos.y, this.pos.z, own);
+    for (let i = 0; i < 3; i++) g.effects.dust(this.pos.x + this.vel.x * 0.06 * i, this.pos.y + 0.12, this.pos.z + this.vel.z * 0.06 * i, 0.45);
+    if (own) g.shake(prone ? 0.3 : 0.15);
+  }
+  // Кучность зависит от стойки: лёжа — лучше всего, с колена — хорошо, стоя — средне, на бегу — плохо
+  get stance() { return this.proneT > 0.5 ? (BIPOD.has(this.weapon.id) && !this.moving ? 'rest' : 'prone') : this.crouchT > 0.5 ? 'crouch' : 'stand'; }
+  stanceMul(k) {
+    const low = this.proneT > 0 && BIPOD.has(this.weapon.id) && !this.moving ? STANCE.rest : STANCE.prone;
+    return lerp(lerp(1, STANCE.crouch[k], this.crouchT), low[k], this.proneT);
+  }
+  // Во сколько раз отдача больше или меньше обычной
+  get recoilMul() {
+    let k = this.stanceMul('recoil') * lerp(1, 0.84, this.adsT);
+    if (this.runK > 0) k *= lerp(1, STANCE.run.recoil, this.runK); else if (this.moving) k *= STANCE.walk.recoil;
+    if (!this.onGround) k *= STANCE.air.recoil;
+    return k;
+  }
   // Текущий разброс в радианах
   spread() {
-    const w = this.weapon;
-    let s = lerp(w.hip, w.ads, this.adsT);
-    if (this.moving) s += w.moveAdd * (this.adsT > 0.5 ? 0.6 : 1);
-    s += this.bloom;
-    s *= lerp(1, 0.75, this.crouchT);
-    s *= lerp(1, 0.45, this.proneT);
-    if (!this.onGround) s *= 2;
+    const w = this.weapon, v = Math.min(1, Math.hypot(this.vel.x, this.vel.z) / 4.3);
+    let s = lerp(w.hip, w.ads, this.adsT) + this.bloom;
+    // Шаг сбивает прицел тем сильнее, чем быстрее идёшь; бег — ещё сильнее
+    if (!this.mount) s += w.moveAdd * v * lerp(1, 0.55, this.adsT);
+    s *= this.stanceMul('spread');
+    if (this.runK > 0) s = s * lerp(1, STANCE.run.spread, this.runK) + STANCE.run.add * this.runK * lerp(1, 0.6, this.adsT);
+    if (!this.onGround) s = s * STANCE.air.spread + STANCE.air.add;
     if (this.mount) s *= 1.15 + Math.abs(this.mount.speed) * 0.045;
     if (this.bot) s *= this.game.diff.spreadMul;
     return s * DEG;

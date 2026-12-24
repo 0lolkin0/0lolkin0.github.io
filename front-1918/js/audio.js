@@ -215,17 +215,47 @@ export class GameAudio {
     this.tone(dest, this.t, 0.07, 90 + Math.random() * 20, 48, 0.12 * att * k);
     this.noiseBurst(dest, this.t, 0.06, 400 + Math.random() * 180, 0.085 * att * k, 'lowpass', 1, this.brown);
   }
-  throwSnd() { if (this.ctx) this.noiseBurst(this.master, this.t, 0.18, 900, 0.12, 'bandpass', 1, this.noise, 400); }
+  // Точка звука у бойца: свой — рядом и громко, чужой — с направлением и тише с расстоянием. null — слишком далеко
+  near(x, y, z, own, far, fall) {
+    if (!this.ctx) return null;
+    if (own) return { dest: this.master, att: 1 };
+    const s = this.spatial(x, y, z);
+    return s.d > far ? null : { dest: this.out(s.pan), att: 1 / (1 + s.d / fall) };
+  }
+  throwSnd(x, y, z, own = true) { const n = this.near(x, y, z, own, 18, 3); if (n) this.noiseBurst(n.dest, this.t, 0.16, 700, 0.1 * n.att, 'bandpass', 1, this.brown, 350); }
   bounce(x, y, z) {
     if (!this.ctx) return;
     const s = this.spatial(x, y, z);
     if (s.d > 30) return;
     this.tone(this.out(s.pan), this.t, 0.05, 700, 500, 0.12 / (1 + s.d / 5), 'triangle');
   }
-  melee() {
-    if (!this.ctx) return;
-    this.noiseBurst(this.master, this.t, 0.15, 1200, 0.25, 'bandpass', 1.5, this.noise, 500);
-    this.tone(this.master, this.t + 0.05, 0.12, 160, 80, 0.25);
+  // Взмах штыком или саблей: короткий свист воздуха
+  melee(x, y, z, own = true) {
+    const n = this.near(x, y, z, own, 25, 4);
+    if (n) this.noiseBurst(n.dest, this.t, 0.14, 1100, 0.17 * n.att, 'bandpass', 1.4, this.noise, 480);
+  }
+  // Начало штыкового броска: сталь лязгнула о ствол, вскинутая винтовка и ремень. Звучит один раз; дальше — только шаги
+  charge(x, y, z, own = true) {
+    const n = this.near(x, y, z, own, 30, 5);
+    if (!n) return;
+    const t0 = this.t;
+    this.noiseBurst(n.dest, t0, 0.05, 3400, 0.09 * n.att, 'bandpass', 3);
+    for (const [f, g] of [[1870, 0.05], [2790, 0.03], [4130, 0.015]]) this.tone(n.dest, t0 + 0.02, 0.32, f, f * 0.995, g * n.att, 'triangle');
+    this.noiseBurst(n.dest, t0 + 0.06, 0.2, 520, 0.2 * n.att, 'lowpass', 0.8, this.brown, 240);
+  }
+  // Удар штыка в цель
+  stab(x, y, z, own = true) {
+    const n = this.near(x, y, z, own, 25, 4);
+    if (!n) return;
+    this.tone(n.dest, this.t, 0.11, 125, 62, 0.3 * n.att);
+    this.noiseBurst(n.dest, this.t, 0.09, 900, 0.18 * n.att, 'lowpass', 0.8, this.noise, 300);
+  }
+  // Тело или сумка падает на землю
+  dive(x, y, z, own = true, k = 1) {
+    const n = this.near(x, y, z, own, 25, 4);
+    if (!n) return;
+    this.tone(n.dest, this.t + 0.12, 0.13, 92, 46, 0.26 * n.att * k);
+    this.noiseBurst(n.dest, this.t, 0.3, 480, 0.2 * n.att * k, 'lowpass', 0.8, this.brown, 220);
   }
   capture(good) {
     if (!this.ctx) return;
