@@ -3,7 +3,7 @@ const VERSION = 'front1918-v9';
 const CORE = [
   './', 'index.html', 'manifest.webmanifest',
   'js/main.js', 'js/three.module.min.js', 'js/util.js', 'js/config.js', 'js/maps.js', 'js/world.js', 'js/effects.js', 'js/aircraft.js', 'js/airship.js', 'js/particles.js', 'js/weather.js', 'js/litter.js',
-  'js/audio.js', 'js/soldier.js', 'js/ai.js', 'js/vehicles.js', 'js/combat.js', 'js/viewmodel.js', 'js/arsenal.js', 'js/gunmat.js', 'js/gunrig.js', 'js/hands.js', 'js/ruin.js', 'models/guns.bin', 'models/hands.bin', 'js/input.js', 'js/hud.js',
+  'js/audio.js', 'js/soldier.js', 'js/ai.js', 'js/vehicles.js', 'js/combat.js', 'js/viewmodel.js', 'js/arsenal.js', 'js/gunmat.js', 'js/gunrig.js', 'js/hands.js', 'js/ruin.js', 'js/showcase.js', 'js/loadout.js', 'models/guns.bin', 'models/hands.bin', 'js/input.js', 'js/hud.js',
   'js/gfx.js', 'js/textures.js', 'js/figure.js', 'js/troops.js', 'js/horizon.js', 'js/post.js', 'js/models.js', 'js/icons.js', 'js/lod.js', 'js/modes.js', 'js/elites.js', 'js/cavalry.js', 'js/desert.js',
   'js/addons/postprocessing/GTAOPass.js', 'js/addons/postprocessing/SMAAPass.js', 'js/addons/shaders/GTAOShader.js',
   'js/addons/shaders/PoissonDenoiseShader.js', 'js/addons/shaders/SMAAShader.js', 'js/addons/math/SimplexNoise.js',

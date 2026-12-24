@@ -15,6 +15,7 @@ import { ViewModel } from './viewmodel.js';
 import { loadArsenal, gunMeta } from './arsenal.js';
 import { loadHands } from './hands.js';
 import { fillGuns } from './models.js';
+import { Loadout } from './loadout.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Gfx, makeSky, Grass } from './gfx.js';
@@ -75,6 +76,7 @@ class Game {
     this.camera.rotation.order = 'YXZ';
     this.audio = new GameAudio();
     this.audio.setVolume(this.settings.volume);
+    this.loadout = new Loadout(this);
     this.viewmodel = new ViewModel(this.gfx);
     this.viewmodel.mainCam = this.camera;
     this.input = new Input(this);
@@ -750,7 +752,7 @@ class Game {
       const b = document.createElement('button');
       b.className = 'classBtn' + (p.cls.id === c.id ? ' sel' : '');
       const side = WEAPONS[p.pickSide()];
-      b.innerHTML = `<b>${c.name}</b><span>${w.short} + ${side.short.toLowerCase()} · ${gd.short} ×${c.gadgetCount} · гранат ×${c.grenades}</span><small>${c.desc}</small>`;
+      b.innerHTML = `<b>${c.name}</b><span>${w.short} + ${side.id === 'nagant' ? 'наган' : side.short} · ${gd.short} ×${c.gadgetCount} · гранат ×${c.grenades}</span><small>${c.desc}</small>`;
       b.onclick = () => { this.audio.ui(); p.setClass(c.id, this.save.loadout[c.id]); this.save.lastClass = c.id; this.persist(); this.renderClassList(); };
       box.appendChild(b);
     }
@@ -766,12 +768,8 @@ class Game {
         el.appendChild(bt);
       }
     };
-    // Основное оружие выбранного класса
-    const cls = p.cls, w = WEAPONS[p.slots[0]];
-    seg('weaponList', 'Оружие:', cls.weapons.map((id) => [id, WEAPONS[id].short, WEAPONS[id].name]), w.id, (id) => { this.save.loadout[cls.id] = id; p.setClass(cls.id, id); });
-    // Прицел для него
-    const cur = this.save.sights[w.id] && w.sights.includes(this.save.sights[w.id]) ? this.save.sights[w.id] : w.sights[0];
-    seg('sightList', 'Прицел:', w.sights.map((id) => { const sg = SIGHTS[id]; return [id, sg.optic ? sg.name : `Открытый ×${w.ironZoom}`]; }), cur, (id) => { this.save.sights[w.id] = id; });
+    // Что в руках: карточки с моделями открывают арсенал
+    this.loadout.cards($('kitCards'), p.cls.id);
     // Тип гранаты
     seg('nadeList', 'Граната:', GRENADE_TYPES.map((t) => [t.id, t.name]), this.save.nade, (id) => { this.save.nade = id; });
   }
@@ -1037,7 +1035,7 @@ class Game {
     this.audio.setRain(false);
     this.input.enabled = false;
     if (document.pointerLockElement) document.exitPointerLock();
-    for (const id of ['hud', 'deploy', 'pause', 'end', 'settings', 'help']) $(id).hidden = true;
+    for (const id of ['hud', 'deploy', 'pause', 'end', 'settings', 'help', 'arsenal']) $(id).hidden = true;
     $('menu').hidden = false;
     $('rotate').hidden = true;
     this.clearMatch();
@@ -2136,6 +2134,7 @@ class Game {
     on('btnSettings', () => { this.renderSettings(); $('settings').hidden = false; });
     on('btnSettings2', () => { this.renderSettings(); $('settings').hidden = false; });
     on('btnSettingsClose', () => { $('settings').hidden = true; });
+    on('btnArsenal', () => this.loadout.open(this.save.lastClass || 'assault'));
     on('btnHelp', () => { $('help').hidden = false; });
     on('btnHelpClose', () => { $('help').hidden = true; });
     on('btnDeploy', () => this.deploy());

@@ -390,7 +390,12 @@ export class Hud {
     const cx = W / 2, cy = H / 2;
     if (p.state === 'alive' && !p.crew) {
       const ads = p.adsT;
-      if (ads < 0.6 && p.switchT <= 0) {
+      const pw = p.weapon;
+      if (pw.pellets && p.switchT <= 0 && !p.sprinting) {
+        // Дробь: разомкнутое кольцо показывает, куда ляжет вся картечь, — и от бедра, и в прицеле
+        const R = (Math.tan(p.spread() + pw.pelletSpread * DEG) / Math.tan((g.camera.fov * DEG) / 2)) * (H / 2);
+        for (const [w, s] of [[4 * D, 'rgba(0,0,0,0.35)'], [1.8 * D, 'rgba(255,255,255,0.9)']]) { c.lineWidth = w; c.strokeStyle = s; for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + (i * Math.PI) / 2; c.beginPath(); c.arc(cx, cy, R, a - 0.5, a + 0.5); c.stroke(); } }
+      } else if (ads < 0.6 && p.switchT <= 0) {
         const sp = p.spread();
         const gap = Math.max(5 * D, (Math.tan(sp) / Math.tan((g.camera.fov * DEG) / 2)) * (H / 2));
         c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = 2 * D;

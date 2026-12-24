@@ -34,27 +34,27 @@ export function dressTeams(theme) {
 // Разброс — в градусах (половина угла конуса). Урон: [вблизи, вдали], спад между fall[0] и fall[1] метров
 export const WEAPONS = {
   smg: {
-    id: 'smg', name: 'Пистолет-пулемёт обр. 1918', short: 'ПП-18', auto: true, rpm: 560,
+    id: 'smg', cal: '9 мм', name: 'Пистолет-пулемёт обр. 1918', short: 'ПП-18', auto: true, rpm: 560,
     dmg: [24, 14], fall: [10, 38], range: 220, mag: 32, reserve: 160, reload: 2.3,
     hip: 2.4, ads: 0.9, moveAdd: 1.3, bloom: 0.22, bloomMax: 2.0, recover: 7,
     recoil: 0.5, recoilYaw: 0.32, head: 1.6, ironZoom: 1.45, sights: ['iron', 'opt2'], adsTime: 0.16, speedMul: 1.0, snd: 'smg', tracerEvery: 2,
   },
   semi: {
-    id: 'semi', name: 'Самозарядная винтовка обр. 1916', short: 'СВ-16', auto: false, rpm: 270,
+    id: 'semi', cal: '7,92 мм', name: 'Самозарядная винтовка обр. 1916', short: 'СВ-16', auto: false, rpm: 270,
     dmg: [46, 34], fall: [25, 75], range: 320, mag: 10, reserve: 70, reload: 2.7,
     hip: 2.8, ads: 0.25, moveAdd: 1.5, bloom: 0.55, bloomMax: 2.4, recover: 5,
     recoil: 1.2, recoilYaw: 0.35, head: 1.85, ironZoom: 1.8, sights: ['iron', 'opt3'], adsTime: 0.24, speedMul: 1.0, snd: 'rifle', tracerEvery: 1,
     kick: 0.045, shake: 0.05,
   },
   lmg: {
-    id: 'lmg', name: 'Ручной пулемёт обр. 1915', short: 'РП-15', auto: true, rpm: 480,
+    id: 'lmg', cal: '7,7 мм', name: 'Ручной пулемёт обр. 1915', short: 'РП-15', auto: true, rpm: 480,
     dmg: [27, 20], fall: [20, 60], range: 320, mag: 47, reserve: 188, reload: 4.0,
     hip: 3.6, ads: 1.0, moveAdd: 1.9, bloom: 0.1, bloomMax: 1.4, recover: 3,
     recoil: 0.45, recoilYaw: 0.42, head: 1.6, ironZoom: 1.55, sights: ['iron', 'opt2'], adsTime: 0.3, speedMul: 0.92, snd: 'lmg', tracerEvery: 2,
     bigFlash: true, heavy: true,
   },
   bolt: {
-    id: 'bolt', name: 'Снайперская винтовка обр. 1898', short: 'СН-98', auto: false, rpm: 50,
+    id: 'bolt', cal: '7,92 мм', name: 'Снайперская винтовка обр. 1898', short: 'СН-98', auto: false, rpm: 50,
     dmg: [80, 75], fall: [80, 160], sweet: [45, 85], range: 520, mag: 5, reserve: 35, reload: 3.2,
     hip: 6.5, ads: 0.0, moveAdd: 2.6, bloom: 0, bloomMax: 0, recover: 10,
     recoil: 4.0, recoilYaw: 0.6, head: 2.2, ironZoom: 2.0, sights: ['sc6', 'sc10', 'iron'], adsTime: 0.34, speedMul: 1.0, snd: 'sniper', tracerEvery: 1,
@@ -62,28 +62,28 @@ export const WEAPONS = {
   },
   // Дополнительное основное оружие классов
   shotgun: {
-    id: 'shotgun', name: 'Окопное ружьё обр. 1897', short: 'ОР-97', auto: false, rpm: 78, pellets: 10, pelletSpread: 3.1,
+    id: 'shotgun', cal: '12‑й калибр', name: 'Окопное ружьё обр. 1897', short: 'ОР-97', auto: false, rpm: 78, pellets: 10, pelletSpread: 3.1,
     dmg: [13, 4], fall: [7, 24], range: 70, mag: 5, reserve: 35, reload: 0.5, shellReload: true,
     hip: 1.1, ads: 0.5, moveAdd: 0.6, bloom: 0, bloomMax: 0, recover: 10,
     recoil: 3.4, recoilYaw: 0.9, head: 1.3, ironZoom: 1.25, sights: ['iron'], adsTime: 0.18, speedMul: 1.0, snd: 'shotgun', tracerEvery: 1,
     kick: 0.1, shake: 0.14, bigFlash: true, cycle: true, close: true,
   },
   auto: {
-    id: 'auto', name: 'Автоматическая винтовка обр. 1916', short: 'АВ-16', auto: true, rpm: 380,
+    id: 'auto', cal: '6,5 мм', name: 'Автоматическая винтовка обр. 1916', short: 'АВ-16', auto: true, rpm: 380,
     dmg: [31, 22], fall: [18, 60], range: 300, mag: 25, reserve: 125, reload: 2.9,
     hip: 3.0, ads: 0.4, moveAdd: 1.6, bloom: 0.3, bloomMax: 2.2, recover: 5,
     recoil: 0.85, recoilYaw: 0.5, head: 1.7, ironZoom: 1.6, sights: ['iron', 'opt2'], adsTime: 0.24, speedMul: 0.98, snd: 'rifle2', tracerEvery: 2,
     kick: 0.03, shake: 0.03,
   },
   hmg: {
-    id: 'hmg', name: 'Станковый пулемёт на сошках обр. 1908', short: 'СП-08', auto: true, rpm: 520,
+    id: 'hmg', cal: '7,92 мм', name: 'Станковый пулемёт на сошках обр. 1908', short: 'СП-08', auto: true, rpm: 520,
     dmg: [28, 22], fall: [25, 70], range: 340, mag: 100, reserve: 200, reload: 5.6,
     hip: 4.6, ads: 1.3, moveAdd: 2.4, bloom: 0.07, bloomMax: 1.2, recover: 2.5,
     recoil: 0.42, recoilYaw: 0.5, head: 1.6, ironZoom: 1.5, sights: ['iron', 'opt2'], adsTime: 0.42, speedMul: 0.84, snd: 'hmg', tracerEvery: 2,
     kick: 0.02, bigFlash: true, heavy: true,
   },
   carbine: {
-    id: 'carbine', name: 'Кавалерийский карабин обр. 1895', short: 'КК-95', auto: false, rpm: 82,
+    id: 'carbine', cal: '8 мм', name: 'Кавалерийский карабин обр. 1895', short: 'КК-95', auto: false, rpm: 82,
     dmg: [72, 55], fall: [35, 110], range: 380, mag: 5, reserve: 45, reload: 2.4,
     hip: 3.2, ads: 0.05, moveAdd: 1.6, bloom: 0, bloomMax: 0, recover: 10,
     recoil: 2.6, recoilYaw: 0.5, head: 2.0, ironZoom: 1.9, sights: ['iron', 'opt3'], adsTime: 0.2, speedMul: 1.03, snd: 'rifle', tracerEvery: 1,
@@ -91,7 +91,7 @@ export const WEAPONS = {
   },
   // Противотанковое ружьё: один патрон, пробивает броню; точно бьёт только с колена или лёжа
   atr: {
-    id: 'atr', name: 'Противотанковое ружьё обр. 1918', short: 'ПТР-18', auto: false, rpm: 30,
+    id: 'atr', cal: '13,2 мм', name: 'Противотанковое ружьё обр. 1918', short: 'ПТР-18', auto: false, rpm: 30,
     dmg: [130, 110], fall: [80, 200], range: 420, mag: 1, reserve: 16, reload: 2.5, vehicleDmg: 150,
     hip: 9, ads: 0.7, moveAdd: 4, bloom: 0, bloomMax: 0, recover: 10,
     recoil: 7, recoilYaw: 1.2, head: 1.5, ironZoom: 1.7, sights: ['iron'], adsTime: 0.5, speedMul: 0.86, snd: 'atr', tracerEvery: 1,
@@ -105,14 +105,14 @@ export const WEAPONS = {
     recoil: 0.04, recoilYaw: 0.05, head: 1, ironZoom: 1.1, sights: ['iron'], adsTime: 0.2, speedMul: 1.0, snd: 'flame', tracerEvery: 1, close: true,
   },
   belt: {
-    id: 'belt', name: 'Тяжёлый пулемёт с лентой', short: 'ТП-18', auto: true, rpm: 540, elite: true,
+    id: 'belt', cal: '7,92 мм', name: 'Тяжёлый пулемёт с лентой', short: 'ТП-18', auto: true, rpm: 540, elite: true,
     dmg: [27, 20], fall: [22, 65], range: 320, mag: 200, reserve: 200, reload: 6.0,
     hip: 2.3, ads: 1.1, moveAdd: 0.9, bloom: 0.05, bloomMax: 0.9, recover: 3,
     recoil: 0.34, recoilYaw: 0.4, head: 1.6, ironZoom: 1.35, sights: ['iron'], adsTime: 0.4, speedMul: 1.0, snd: 'hmg', tracerEvery: 2,
     kick: 0.018, bigFlash: true, heavy: true,
   },
   gl: {
-    id: 'gl', name: 'Барабанный гранатомёт обр. 1917', short: 'БГ-17', auto: false, rpm: 72, elite: true,
+    id: 'gl', cal: '40 мм', name: 'Барабанный гранатомёт обр. 1917', short: 'БГ-17', auto: false, rpm: 72, elite: true,
     proj: { type: 'gl', speed: 46, dmg: 92, radius: 4.4, vehicle: 130 },
     dmg: [92, 92], fall: [10, 20], range: 160, mag: 5, reserve: 20, reload: 0.75, shellReload: true,
     hip: 1.6, ads: 0.5, moveAdd: 0.8, bloom: 0.5, bloomMax: 2, recover: 4,
@@ -271,6 +271,26 @@ export const SQUAD_NAMES = ['Альфа', 'Браво', 'Чарли', 'Дель�
 export const DEFAULT_SETTINGS = {
   map: 'field', time: 'random', mode: 'conquest', role: 'att', team: 0, bots: 12, difficulty: 1, length: 1,
   sens: 1.0, mouseSens: 1.0, aimAssist: 0.6, quality: 'auto', volume: 0.8, vibration: true, fov: 75, leftFire: true, invertY: false, showFps: false, gfx: null,
+};
+// Пара слов об оружии для экрана «Арсенал»
+export const WEAPON_ABOUT = {
+  smg: 'Короткие очереди в упор. Вдали пули теряют силу, зато в траншее равных ему нет.',
+  shotgun: 'Картечь валит с одного выстрела вблизи, а дальше двадцати метров почти бесполезна. Патроны досылаются по одному, зарядку можно прервать выстрелом.',
+  semi: 'Десять точных выстрелов подряд без передёргивания затвора. Оружие средней дистанции.',
+  auto: 'Лёгкая автоматическая винтовка с передней рукоятью: двадцать пять патронов и умеренная отдача.',
+  lmg: 'Диск на сорок семь патронов и широкий радиатор ствола. Лёжа на сошках почти не уводит.',
+  hmg: 'Водяное охлаждение и лента на сто патронов. Неповоротливый, но прижимает к земле целый фланг.',
+  bolt: 'Дальняя и самая точная. На 45–85 метрах хватает одного попадания в корпус.',
+  carbine: 'Затвор прямого хода: перезаряжается движением «назад — вперёд», поэтому стреляет чаще обычной винтовки.',
+  atr: 'Однозарядное ружьё под патрон в палец толщиной. Пробивает броню; стрелять лучше с колена или лёжа.',
+  p08: 'После каждого выстрела рычаги затвора складываются вверх. Ровный во всём: темп, точность, удобная рукоять.',
+  m1911: 'Тяжёлая пуля: вблизи хватает трёх попаданий. Отдача сильнее, а в магазине семь патронов.',
+  c96: 'Рукоять-«черенок», магазин перед спуском, обойма на десять патронов вставляется сверху. Самый скорострельный из пистолетов.',
+  c93: 'Предок P08 с длинным стволом. Самый точный в прицеле и дальнобойный, но неповоротливый: от бедра бьёт вразброс.',
+  nagant: 'Семь зарядов: при взводе барабан надвигается на ствол и запирает газы. Самая сильная пуля, но патроны вставляют по одному.',
+  flame: 'Струя огня на полтора десятка метров. Берётся из ящиков у флагов в середине карты.',
+  belt: 'Тяжёлый пулемёт с лентой на двести патронов в придачу к панцирю. Берётся из ящиков у флагов.',
+  gl: 'Барабан на пять гранат: летят по дуге и рвутся от удара. Берётся из ящиков у флагов.',
 };
 // Названия оружия для ленты убийств
 export const WNAME = {
