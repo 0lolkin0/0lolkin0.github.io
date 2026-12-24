@@ -18,6 +18,7 @@ MATS = {
     'black':  (0x2e2e30, 0.9, 0.50, P['iron']),
     'steel':  (0xb4b3ad, 1.0, 0.24, P['steel']),   # белый металл: затворы
     'steel2': (0x86857f, 1.0, 0.34, P['steel']),
+    'steel3': (0x84827d, 1.0, 0.36, P['plain']),    # закалённая сталь без воронения: курки, спуски
     'straw':  (0x9c7230, 1.0, 0.28, P['blued']),   # соломенный цвет побежалости
     'brass':  (0xc79f4c, 1.0, 0.26, P['brass']),
     'brass2': (0x9f7c3a, 1.0, 0.36, P['brass']),
@@ -38,6 +39,7 @@ MATS = {
     'white':  (0xe9e4d0, 0.0, 0.45, P['plain']),
     'red':    (0x7c2318, 0.0, 0.45, P['plain']),
     'paint':  (0x4b5040, 0.3, 0.52, P['iron']),
+    'knurl':  (0x5d5f63, 1.0, 0.42, P['knurl']),   # сетчатая накатка
     'glass':  (0x20303c, 0.0, 0.05, P['glass']),
 }
 
@@ -489,3 +491,13 @@ def knurl(g, u, v, r, x, mat, step=1.15, h=0.35):
         for i in range(-n, n + 1):
             d = i * step; l = math.sqrt(max(0, r * r - d * d)) * 2
             if l > 1: o = box(h * 2, h * 1.2, l, u, v + d, x); rot(o, t + 90 if False else t, u, v); g.add(o, mat, auto=60)
+
+def engrave(text, size, u, v, x, side=-1, depth=0.22, deg=0, face='side'):
+    """Тело надписи для вырезания. face: side — на боку (side −1 слева, 1 справа), top — сверху, читается сзади."""
+    cu = bpy.data.curves.new('t', 'FONT'); cu.body = text; cu.size = size; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'; cu.extrude = depth; cu.resolution_u = 2 if LOD == 0 else 1
+    o = bpy.data.objects.new('t', cu); bpy.context.collection.objects.link(o); me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(o)
+    bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); q = new('text', bm)
+    M = Matrix.Rotation(math.radians(deg), 4, 'Z')
+    if face == 'side': M = Matrix.Rotation(math.radians(90 * side), 4, 'Y') @ M
+    else: M = Matrix.Rotation(math.radians(-90), 4, 'X') @ M
+    q.data.transform(M); return move(q, u, v, x)

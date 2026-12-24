@@ -59,6 +59,7 @@ export class GunRig extends THREE.Group {
     if (p.hammer) p.hammer.rotation.x = (M.hammer || 38) * RAD * s.hammer;
     if (p.trigger) p.trigger.rotation.x = -0.24 * s.trigger;
     if (p.cylinder) { p.cylinder.rotation.z = s.cyl * Math.PI * 2 / M.cyl.n; p.cylinder.position.z = home.cylinder.z - (M.cyl.fwd || 0) * MM * s.hammer; }
+    if (p.gate) p.gate.rotation.z = -1.9 * (s.gate || 0);
     if (M.magspin && p.mag) p.mag.rotation.y = s.pan;
   }
 }

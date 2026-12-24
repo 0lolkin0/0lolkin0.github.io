@@ -16,7 +16,7 @@ const RAD = Math.PI / 180, MM = 0.001;
 const LONG = { hip: [0.115, -0.182, -0.36], fov: 30, up: 1.3 }, HEAVY = { hip: [0.125, -0.2, -0.36], fov: 32, up: 1.6 }, PISTOL = { hip: [0.08, -0.124, -0.375], ads: 0.32, fov: 28, up: 4.4 };
 const STYLE = {
   bolt: { ...LONG, ads: 0.33 }, carbine: { ...LONG, ads: 0.32 }, semi: { ...LONG, ads: 0.33 }, auto: { ...LONG, ads: 0.28 }, smg: { ...LONG, ads: 0.29 }, atr: { ...HEAVY, ads: 0.46 },
-  shotgun: { ...LONG, ads: 0.118, up: 1.1, drop: [0.03, -0.034, 0.03], sink: 0.014 }, gl: { ...LONG, ads: 0.24, up: 3 }, lmg: { ...HEAVY, ads: 0.13 }, hmg: { ...HEAVY, ads: 0.15 }, belt: { ...HEAVY, ads: 0.15 }, flame: { ...HEAVY, ads: 0.2, up: 2 },
+  nagant: { ...PISTOL, up: 4 }, shotgun: { ...LONG, ads: 0.118, up: 1.1, drop: [0.03, -0.034, 0.03], sink: 0.014 }, gl: { ...LONG, ads: 0.24, up: 3 }, lmg: { ...HEAVY, ads: 0.13 }, hmg: { ...HEAVY, ads: 0.15 }, belt: { ...HEAVY, ads: 0.15 }, flame: { ...HEAVY, ads: 0.2, up: 2 },
 };
 const styleOf = (id) => STYLE[id] || PISTOL;
 const NO_BAYONET = new Set(['lmg', 'hmg', 'atr', 'flame', 'belt', 'gl', 'sabre']);
@@ -24,7 +24,7 @@ const NO_BAYONET = new Set(['lmg', 'hmg', 'atr', 'flame', 'belt', 'gl', 'sabre']
 const GRIP_T = [-0.075, 0.125, 0.3, 0.46, -0.34], BOX_T = [-0.045, 0.115, 0.24, 0.36, -0.42], CLIP_T = [-0.045, 0.03, 0.16, 0.3, 0.22];
 const LOAD = {
   p08: { kind: 'mag', out: [0, -0.82, 0.57], len: 0.1, away: [-0.14, -0.4, 0.2], tilt: GRIP_T }, m1911: { kind: 'mag', out: [0, -0.98, 0.2], len: 0.11, away: [-0.14, -0.4, 0.16], tilt: GRIP_T }, c93: { kind: 'mag', out: [0, -1, 0.06], len: 0.11, away: [-0.14, -0.4, 0.14], tilt: GRIP_T },
-  c96: { kind: 'clip', steps: 2, drop: 0.092, cut: 4, away: [-0.24, -0.34, 0.14], tilt: [0.01, 0.015, 0.2, 0.3, 0.12] }, nagant: { kind: 'rounds', n: 7, at: [0.0126, -0.0126, 0], tilt: [-0.05, 0.06, 0.24, 0.55, -0.75], away: [-0.1, -0.3, 0.12] },
+  c96: { kind: 'clip', steps: 2, drop: 0.092, cut: 4, away: [-0.24, -0.34, 0.14], tilt: [0.01, 0.015, 0.2, 0.3, 0.12] }, nagant: { kind: 'rounds', n: 7, at: [0.0124, -0.0154, 0], tilt: [-0.05, 0.06, 0.24, 0.55, -0.75], away: [-0.1, -0.3, 0.12] },
   bolt: { kind: 'clip', steps: 2, drop: 0.058, cut: -4, away: [-0.26, -0.36, 0.16], tilt: CLIP_T }, carbine: { kind: 'clip', steps: 1, drop: 0.062, cut: -4, away: [-0.26, -0.36, 0.16], tilt: CLIP_T },
   semi: { kind: 'mag', out: [0, -1, 0.05], len: 0.11, away: [-0.16, -0.42, 0.16], tilt: BOX_T }, auto: { kind: 'mag', out: [0, -1, -0.12], len: 0.15, away: [-0.16, -0.44, 0.16], tilt: BOX_T },
   smg: { kind: 'mag', out: [-1, 0, 0.04], len: 0.13, away: [-0.4, -0.34, 0.16], tilt: [0.04, 0.045, 0.14, 0.16, 0.28] }, lmg: { kind: 'mag', out: [-0.25, 1, 0], len: 0.09, away: [-0.46, -0.4, 0.2], tilt: [-0.02, -0.02, 0.08, 0.2, 0.12] },
@@ -68,6 +68,8 @@ export class ViewModel {
     this.flash = new THREE.Mesh(fl.build(), this.flashMat);
     this.flash.visible = false;
     this.body.add(this.flash);
+    // Невидимая деталь: шейдер патронов в обойме собирается заранее вместе с остальными, а не при первой перезарядке
+    const pre = new THREE.Mesh(gunPart('p08', 'mag'), this.magMat); pre.visible = false; this.scene.add(pre);
     const bay = gunPart('bayonet', 'body');
     if (bay) { this.bayonet = new THREE.Mesh(bay, this.steel); this.bayonet.visible = false; this.bayonet.frustumCulled = false; this.body.add(this.bayonet); }
     this.sunI = 1.8; this.hemiI = 1.2; this.toSun = 1; this.toSky = 1; this.sunK = 1; this.skyK = 1; this.probe = 0;
@@ -259,7 +261,7 @@ export class ViewModel {
       } else if (L.kind === 'rounds') {
         const a0 = es(k, 0.02, 0.12), a1 = es(k, 0.88, 0.98), u = seg(k, 0.12, 0.88) * L.n, i = Math.min(L.n - 1, Math.floor(u)), f = u - i, come = 1 - es(f, 0.05, 0.45), push = es(f, 0.45, 0.72), back = es(f, 0.76, 1);
         lm = a0 - a1; hammer = 0; vis = k > 0.1 && k < 0.88 && f > 0.02 && f < 0.76; const g = Math.max(come, back);
-        off.set(L.at[0] + 0.03 * g + aw[0] * g * 0.5, L.at[1] + aw[1] * g * 0.55, 0.12 - 0.036 * push + aw[2] * g * 0.6); this.cylN = lerp(this.cylN, Math.round(this.shots) + i, Math.min(1, dt * 16)); if (k > 0.9) this.shots = Math.round(this.cylN);
+        off.set(L.at[0] + 0.03 * g + aw[0] * g * 0.5, L.at[1] + aw[1] * g * 0.55, 0.128 - 0.0394 * push + aw[2] * g * 0.6); s.gate = es(k, 0.03, 0.11) - es(k, 0.9, 0.98); this.cylN = lerp(this.cylN, Math.round(this.shots) + i, Math.min(1, dt * 16)); if (k > 0.9) this.shots = Math.round(this.cylN);
       } else lm = 0;
       this.trig = 0;
     } else this.shellFirst = true;

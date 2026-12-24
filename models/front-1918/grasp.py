@@ -187,7 +187,7 @@ HOLD = {
     'm1911':  dict(r=dict(web=(-3, -31), thumb=(46, -17, -19)), l=('support', {})),
     'c93':    dict(r=dict(web=(45, -27), thumb=(92, -24, -20)), l=('support', {})),
     'c96':    dict(r=dict(web=(-12, -47), thumb=(24, -34, -19)), l=('support', dict(knuckle=(24, -82, -40), thumb=(56, -46, -24)))),
-    'nagant': dict(r=dict(web=(-4, -26), thumb=(38, -30, -20)), l=('support', {})),
+    'nagant': dict(r=dict(web=(-53, -43), thumb=(-9, -38, -19)), l=('support', {})),
     'bolt':    dict(r=dict(grip=(-34, -33, 80), knuckle=(-1, -34, 28), thumb=(-22, -14, -20), **RIFLE), l=('under', dict(C=(330, -14), hw=22, hh=17))),
     'carbine': dict(r=dict(grip=(-34, -33, 80), knuckle=(-1, -34, 28), thumb=(-22, -14, -20), **RIFLE), l=('under', dict(C=(330, -13), hw=20, hh=16))),
     'semi':    dict(r=dict(grip=(-34, -35, 80), knuckle=(-1, -36, 28), thumb=(-26, -15, -20), **RIFLE), l=('under', dict(C=(350, -18), hw=22, hh=20))),
