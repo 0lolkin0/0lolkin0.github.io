@@ -16,7 +16,7 @@ const RAD = Math.PI / 180, MM = 0.001;
 const LONG = { hip: [0.115, -0.182, -0.36], fov: 30, up: 1.3 }, HEAVY = { hip: [0.125, -0.2, -0.36], fov: 32, up: 1.6 }, PISTOL = { hip: [0.08, -0.124, -0.375], ads: 0.32, fov: 28, up: 4.4 };
 const STYLE = {
   bolt: { ...LONG, ads: 0.33 }, carbine: { ...LONG, ads: 0.32 }, semi: { ...LONG, ads: 0.33 }, auto: { ...LONG, ads: 0.28 }, smg: { ...LONG, ads: 0.29 }, atr: { ...HEAVY, ads: 0.46 },
-  nagant: { ...PISTOL, up: 4 }, shotgun: { ...LONG, ads: 0.118, up: 1.1, drop: [0.03, -0.034, 0.03], sink: 0.014 }, gl: { ...LONG, ads: 0.24, up: 3 }, lmg: { ...HEAVY, ads: 0.13 }, hmg: { ...HEAVY, ads: 0.15 }, belt: { ...HEAVY, ads: 0.15 }, flame: { ...HEAVY, ads: 0.2, up: 2 },
+  nagant: { ...PISTOL, up: 4 }, c96: { ...PISTOL, up: 6.6 }, shotgun: { ...LONG, ads: 0.118, up: 1.1, drop: [0.03, -0.034, 0.03], sink: 0.014 }, gl: { ...LONG, ads: 0.24, up: 3 }, lmg: { ...HEAVY, ads: 0.13 }, hmg: { ...HEAVY, ads: 0.15 }, belt: { ...HEAVY, ads: 0.15 }, flame: { ...HEAVY, ads: 0.2, up: 2 },
 };
 const styleOf = (id) => STYLE[id] || PISTOL;
 const NO_BAYONET = new Set(['lmg', 'hmg', 'atr', 'flame', 'belt', 'gl', 'sabre']);
@@ -189,7 +189,9 @@ export class ViewModel {
     // Локти: правый — сбоку и ниже, левый — под цевьём; вскидывая оружие, стрелок поднимает правый локоть
     _m.copy(this.body.matrixWorld).invert();
     _v.set(lerp(0.36, side ? 0.24 : 0.4, e), lerp(-0.5, side ? -0.42 : -0.34, e), lerp(0.02, 0.06, e)).applyMatrix4(_m); this.R.reach(_v.x, _v.y, _v.z);
-    _v.set(side ? -0.2 : -0.22, -0.52, side ? -0.04 : lerp(-0.12, -0.2, e)).applyMatrix4(_m); this.L.reach(_v.x, _v.y, _v.z);
+    // Когда левая рука держит обойму над коробкой, локоть отведён влево: рукав не закрывает оружие
+    const far = LD.kind === 'clip' ? A.lm || 0 : 0;
+    _v.set(lerp(side ? -0.2 : -0.22, -0.52, far), lerp(-0.52, -0.36, far), lerp(side ? -0.04 : lerp(-0.12, -0.2, e), -0.24, far)).applyMatrix4(_m); this.L.reach(_v.x, _v.y, _v.z);
     this.flashT -= dt;
     this.flash.visible = this.flashT > 0 && !(c.optic && ads > 0.85);
     this.visible = !(c.optic && ads > 0.85);
@@ -270,7 +272,7 @@ export class ViewModel {
     s.bolt = bolt; s.turn = turn; s.pump = pump; s.hammer = hammer; s.trigger = this.trig; s.cyl = -this.cylN;
     c.rig.pose(s);
     // ---- Руки ----
-    this.R.grip = 1 - rb; this.L.grip = 1 - lm;
+    this.R.grip = 1 - rb; this.L.grip = 1 - lm; A.lm = lm;
     this.R.blend(P.R, P.RB, rb);
     this.R.pull(P.pull, this.trig * (1 - rb));
     if (rb > 0 && P.RB) {
@@ -289,6 +291,11 @@ export class ViewModel {
     }
     this.L.blend(P.L, P.LM, P.LM ? lm : 0);
     if (off && P.LM) this.L.position.addScaledVector(_v.copy(off), lm);
+    if (L.kind === 'clip' && lm > 0) {
+      // Обойму держат слева: кисть повёрнута вокруг неё, и предплечье уходит влево, не закрывая коробку
+      const cz = mag.position.z; _q.setFromAxisAngle(_v.set(0, 1, 0), -1.05 * Math.min(1, lm * 1.8));
+      _v.set(this.L.position.x, this.L.position.y, this.L.position.z - cz).applyQuaternion(_q); this.L.position.set(_v.x, _v.y, _v.z + cz); this.L.quaternion.premultiply(_q);
+    }
     if (pump) this.L.position.z += B.travel * MM * pump;
     if (c.style.sink) this.L.position.y -= c.style.sink * ease(p.adsT) * (1 - lm);
     return A;
