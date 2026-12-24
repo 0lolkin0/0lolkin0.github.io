@@ -11,11 +11,12 @@ import { viewWeaponGeo, viewArmGeo } from './figure.js';
 
 const RAD = Math.PI / 180, MM = 0.001;
 // От бедра: где в кадре спусковой крючок (вправо, вверх, назад). При прицеливании: ads — от глаза до целика, fov — поле зрения
-// (чем уже, тем крупнее прицел), up — насколько мушка поднята над целиком (мм), чтобы её вершина была видна целиком
+// (чем уже, тем крупнее прицел), up — насколько мушка поднята над целиком (мм), чтобы её вершина была видна целиком,
+// drop — куда уходит правая кисть, если вплотную к глазу она закрывала бы угол кадра, sink — насколько ниже ложатся пальцы левой
 const LONG = { hip: [0.115, -0.182, -0.36], fov: 30, up: 1.3 }, HEAVY = { hip: [0.125, -0.2, -0.36], fov: 32, up: 1.6 }, PISTOL = { hip: [0.08, -0.124, -0.375], ads: 0.32, fov: 28, up: 4.4 };
 const STYLE = {
   bolt: { ...LONG, ads: 0.33 }, carbine: { ...LONG, ads: 0.32 }, semi: { ...LONG, ads: 0.33 }, auto: { ...LONG, ads: 0.28 }, smg: { ...LONG, ads: 0.29 }, atr: { ...HEAVY, ads: 0.46 },
-  shotgun: { ...LONG, ads: 0.118, up: 1.1 }, gl: { ...LONG, ads: 0.24, up: 3 }, lmg: { ...HEAVY, ads: 0.13 }, hmg: { ...HEAVY, ads: 0.15 }, belt: { ...HEAVY, ads: 0.15 }, flame: { ...HEAVY, ads: 0.2, up: 2 },
+  shotgun: { ...LONG, ads: 0.118, up: 1.1, drop: [0.03, -0.034, 0.03], sink: 0.014 }, gl: { ...LONG, ads: 0.24, up: 3 }, lmg: { ...HEAVY, ads: 0.13 }, hmg: { ...HEAVY, ads: 0.15 }, belt: { ...HEAVY, ads: 0.15 }, flame: { ...HEAVY, ads: 0.2, up: 2 },
 };
 const styleOf = (id) => STYLE[id] || PISTOL;
 const NO_BAYONET = new Set(['lmg', 'hmg', 'atr', 'flame', 'belt', 'gl', 'sabre']);
@@ -165,7 +166,7 @@ export class ViewModel {
     let rx = this.kickR * (1 - ads * 0.62) + nose * e, ry = 0.02 * (1 - e), rz = -0.02 * (1 - e);
     // Бег: оружие поперёк груди
     this.sprintT = lerp(this.sprintT, p.sprinting ? 1 : 0, Math.min(1, dt * 8));
-    const sp = this.sprintT, side = !!w.side;
+    const sp = this.sprintT * (1 - e), side = !!w.side; // вскинул оружие — поза бега сразу уходит, мушка встаёт в центр
     if (side) { y += sp * 0.02; z += sp * 0.05; rx += sp * 0.55; ry += sp * 0.12; } else { x += sp * 0.03; y -= sp * 0.035; ry += sp * 0.72; rx -= sp * 0.22; rz += sp * 0.12; }
     const A = this.animate(c, p, dt);
     // Перезарядка: ствол вверх и набок, чтобы было видно, что делают руки
@@ -278,6 +279,7 @@ export class ViewModel {
       _q.setFromAxisAngle(_v.set(0, 0, 1), ph); _v.set(this.R.position.x - kx, this.R.position.y - ky, this.R.position.z - kz).applyQuaternion(_q);
       this.R.position.set(_v.x + kx + (nx - kx) * rb, _v.y + ky + (ny - ky) * rb, _v.z + kz + pz * rb); this.R.quaternion.premultiply(_q);
     }
+    const dr = c.style.drop; if (dr && p.adsT > 0) { const q = ease(p.adsT) * (1 - rb); this.R.position.x += dr[0] * q; this.R.position.y += dr[1] * q; this.R.position.z += dr[2] * q; }
     if (mag) {
       mag.visible = vis;
       this.magMat.userData.U.uCut.value = cut <= -1e8 ? -1e9 : cut - (off ? off.y * 1000 : 0) - c.rig.home.mag.y * 1000;
@@ -286,6 +288,7 @@ export class ViewModel {
     this.L.blend(P.L, P.LM, P.LM ? lm : 0);
     if (off && P.LM) this.L.position.addScaledVector(_v.copy(off), lm);
     if (pump) this.L.position.z += B.travel * MM * pump;
+    if (c.style.sink) this.L.position.y -= c.style.sink * ease(p.adsT) * (1 - lm);
     return A;
   }
   // Удар саблей: замах из-за правого плеча и рубящий мах вниз налево, затем рука уходит из кадра
