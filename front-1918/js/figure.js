@@ -3,7 +3,8 @@
 import * as THREE from './three.module.min.js';
 import { GeoBuilder, lowSeg, pbr, clamp, lerp, TAU } from './util.js';
 import { TEAMS } from './config.js';
-import { GUN, mat, cached, lathe, profile, addWeaponGeo, addSabre, addBolt } from './models.js';
+import { GUN, mat, cached, lathe, profile, addSabre } from './models.js';
+import { gunPart } from './arsenal.js';
 
 // Скелет: где стоят суставы (в осях туловища, ноль — таз) и какой длины кости. fore — от локтя до середины кулака
 export const RIG = { sh: [0.176, 0.495, 0.004], neck: [0, 0.602, 0.006], upper: 0.3, fore: 0.34, thigh: 0.45, shin: 0.47, hipX: 0.1 };
@@ -524,13 +525,14 @@ export function shinGeo(team) {
 
 // ---------- Оружие ----------
 export function weaponGeo(wid) {
-  const b = new Fig();
-  if (wid === 'sabre') addSabre(b, 0, 0, 0); else addWeaponGeo(b, wid, 0, 0, 0, { hose: false });
-  return b.build();
+  if (wid === 'sabre') { const b = new Fig(); addSabre(b, 0, 0, 0); return b.build(); }
+  // Модель из пакета: вблизи около двух тысяч треугольников, вдали — четыреста
+  const g = gunPart(wid, GeoBuilder.low ? 'lod2' : 'lod1', true).clone();
+  if (GUN[wid].du) g.translate(0, 0, -GUN[wid].du);
+  return g;
 }
-// Как лежит в кулаке рукоять: куда смотрит ось от большого пальца к мизинцу (в осях оружия). У винтовок шейка ложи наклонена, у остальных рукоять почти отвесна
-const STOCKED = new Set(['smg', 'semi', 'bolt', 'carbine', 'auto', 'shotgun', 'gl']);
-export const gripAxis = (wid) => (STOCKED.has(wid) ? [0, -0.64, 0.77] : [0, -0.95, 0.3]);
+// Как лежит в кулаке рукоять: куда смотрит ось от большого пальца к мизинцу (в осях оружия)
+export const gripAxis = (wid) => GUN[wid].axis;
 // Матрица предплечья: кулак в точке h, рукоять по оси bar, локоть в стороне e
 const _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();
 export function armMatrix(out, hx, hy, hz, ex, ey, ez, bx, by, bz, len = RIG.fore) {
@@ -540,39 +542,16 @@ export function armMatrix(out, hx, hy, hz, ex, ey, ez, bx, by, bz, len = RIG.for
   _z.normalize(); _x.crossVectors(_y, _z);
   return out.makeBasis(_x, _y, _z).setPosition(hx + _y.x * len, hy + _y.y * len, hz + _y.z * len);
 }
-// Вид от первого лица: оружие, затвор и руки отдельно — левая при перезарядке ходит за патронами, правая передёргивает затвор
-export function viewWeaponGeo(wid, optic) {
+// Сабля в руке всадника от первого лица
+export function viewWeaponGeo() {
   const b = new Fig();
-  if (wid === 'sabre') addSabre(b, 0, 0, 0, 0.1); else addWeaponGeo(b, wid, 0, 0, 0, { optic, noBolt: true });
+  addSabre(b, 0, 0, 0, 0.1);
   return b.build();
 }
-export function viewBoltGeo(optic) {
-  const b = new Fig();
-  addBolt(b, optic);
-  return b.build();
-}
-// Что в левой руке при перезарядке: магазин, обойма, диск, короб с лентой. Координаты — как у магазина на месте
-export function viewMagGeo(wid) {
-  const b = new Fig(), S = 0x3b3b37, D = 0x2c2c2a;
-  if (wid === 'semi') b.box(0.032, 0.066, 0.075, 0, -0.074, -0.13, S);
-  else if (wid === 'smg') { b.box(0.11, 0.032, 0.034, -0.085, -0.002, -0.2, S); b.box(0.006, 0.036, 0.038, -0.14, -0.002, -0.2, D); } else if (wid === 'auto') { b.box(0.029, 0.09, 0.07, 0, -0.085, -0.148, S, 0, 0.2); b.box(0.029, 0.05, 0.07, 0, -0.14, -0.182, S, 0, 0.42); } else if (wid === 'lmg') b.cyl(0.112, 0.112, 0.044, 22, 0, 0.06, -0.12, S);
-  else if (wid === 'hmg') b.cyl(0.075, 0.075, 0.05, 18, 0.068, -0.035, -0.11, 0x3e4036, 0, 0, Math.PI / 2);
-  else if (wid === 'belt') b.box(0.13, 0.17, 0.2, -0.12, -0.1, -0.1, 0x44483a);
-  else if (wid === 'pistol') b.box(0.02, 0.09, 0.034, 0, -0.08, 0.03, S, 0, 0.3);
-  else if (wid === 'shotgun') { b.cyl(0.0095, 0.0095, 0.05, 10, 0, -0.045, -0.12, 0x8a3a2a, Math.PI / 2); b.cyl(0.0102, 0.0102, 0.012, 10, 0, -0.045, -0.095, BRASS, Math.PI / 2); } else if (wid === 'gl') { b.cyl(0.0165, 0.0165, 0.07, 12, 0, -0.02, -0.18, BRASS, Math.PI / 2); b.sphere(0.0165, 0, -0.02, -0.215, 0x46483f, 1, 1, 1.3); } else if (wid === 'atr') { b.cyl(0.0085, 0.0085, 0.07, 10, 0, 0.05, -0.08, BRASS, Math.PI / 2); b.cyl(0.002, 0.0062, 0.04, 10, 0, 0.05, -0.135, 0x9a5a38, -Math.PI / 2); } else if (wid === 'bolt' || wid === 'carbine') {
-    for (let i = 0; i < 5; i++) { const y = 0.05 + i * 0.0115; b.cyl(0.0052, 0.0056, 0.055, 8, 0, y, -0.09, BRASS, -Math.PI / 2); b.cyl(0.0012, 0.0036, 0.028, 8, 0, y, -0.132, 0x9a5a38, -Math.PI / 2); }
-    b.box(0.013, 0.062, 0.006, 0, 0.073, -0.064, D);
-  }
-  return b.build();
-}
-export function viewArmGeo(team, wid, side) {
-  const b = new Fig(), T = TEAMS[team], g = GUN[wid], m = new THREE.Matrix4();
-  if (wid === 'sabre') armMatrix(m, 0, 0.0, 0.005, 0.2, -0.42, 0.5, 0, 0.1, 1);
-  else if (side > 0) { const [x, y, z] = g.grip, a = gripAxis(wid); armMatrix(m, x, y + (g.pistol ? 0.004 : 0.012), z + 0.012, 0.3, -0.42, 0.42, ...a); } else {
-    const [x, y, z] = g.fore;
-    if (g.pistol) armMatrix(m, x - 0.004, y + 0.004, z - 0.012, -0.3, -0.42, 0.34, 0, -0.95, 0.3); else armMatrix(m, x, y + 0.016, z, -0.34, -0.4, z + 0.4, 0, 0, 1);
-  }
+export function viewArmGeo(team) {
+  const b = new Fig(), T = TEAMS[team], m = new THREE.Matrix4();
+  armMatrix(m, 0, 0.0, 0.005, 0.2, -0.42, 0.5, 0, 0.1, 1);
   b.base = m;
-  forearm(b, T, side, true);
+  forearm(b, T, 1, true);
   return b.build();
 }

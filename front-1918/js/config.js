@@ -1,15 +1,17 @@
 import { pbr } from './util.js';
 // Баланс и справочники: стороны, классы, оружие, сложность, звания
+// Личное оружие по порядку на экране выбора
+export const SIDEARMS = ['p08', 'm1911', 'c96', 'c93', 'nagant'];
 export const TEAMS = [
   {
     id: 0, name: 'Антанта', adj: 'Антанты',
     uniform: 0x7e7552, uniformDark: 0x5f5838, puttee: 0x6d6646, helmet: 'brodie', helmetColor: 0x5c5a3b,
-    tank: 0x6f6a47, tankDark: 0x4b4831, banner: 0x3f6fb5, sidearm: 'revolver',
+    tank: 0x6f6a47, tankDark: 0x4b4831, banner: 0x3f6fb5, sidearm: 'm1911', sidearms: ['m1911', 'nagant'],
   },
   {
     id: 1, name: 'Центральные державы', adj: 'Центральных держав',
     uniform: 0x666b5e, uniformDark: 0x4a4f45, puttee: 0x50554a, helmet: 'stahl', helmetColor: 0x585f58,
-    tank: 0x5f6658, tankDark: 0x3f453b, banner: 0xa33b31, sidearm: 'pistol',
+    tank: 0x5f6658, tankDark: 0x3f453b, banner: 0xa33b31, sidearm: 'p08', sidearms: ['p08', 'p08', 'c96', 'c93'],
   },
 ];
 
@@ -117,18 +119,37 @@ export const WEAPONS = {
     recoil: 2.6, recoilYaw: 0.6, head: 1, ironZoom: 1.3, sights: ['iron'], adsTime: 0.24, speedMul: 1.0, snd: 'thump', tracerEvery: 1,
     kick: 0.09, shake: 0.1, bigFlash: true,
   },
-  // Личное оружие: у Антанты револьвер, у Центральных держав самозарядный пистолет
-  revolver: {
-    id: 'revolver', name: 'Револьвер', short: 'Револьвер', auto: false, rpm: 170, side: true,
-    dmg: [44, 26], fall: [10, 32], range: 140, mag: 6, reserve: 36, reload: 2.6,
-    hip: 1.5, ads: 0.45, moveAdd: 0.9, bloom: 0.6, bloomMax: 2.2, recover: 6,
-    recoil: 2.0, recoilYaw: 0.5, head: 2.0, ironZoom: 1.3, sights: ['iron'], adsTime: 0.13, speedMul: 1.05, snd: 'pistol', tracerEvery: 1,
+  // Личное оружие: берут любой из пяти. P08 — ровный во всём, M1911 — тяжёлая пуля, C96 — дальность и ёмкость,
+  // C93 — самый точный, но неповоротливый, наган — семь мощных выстрелов и долгая зарядка по одному
+  p08: {
+    id: 'p08', name: 'Пистолет P08', short: 'P08', auto: false, rpm: 330, side: true, cal: '9 мм',
+    dmg: [31, 18], fall: [12, 34], range: 140, mag: 8, reserve: 48, reload: 1.9,
+    hip: 1.5, ads: 0.3, moveAdd: 0.8, bloom: 0.42, bloomMax: 2.0, recover: 7.5,
+    recoil: 1.25, recoilYaw: 0.35, head: 2.0, ironZoom: 1.35, sights: ['iron'], adsTime: 0.13, speedMul: 1.05, snd: 'pistol', tracerEvery: 1,
   },
-  pistol: {
-    id: 'pistol', name: 'Самозарядный пистолет', short: 'Пистолет', auto: false, rpm: 320, side: true,
-    dmg: [31, 19], fall: [10, 30], range: 130, mag: 8, reserve: 48, reload: 1.8,
-    hip: 1.6, ads: 0.55, moveAdd: 0.9, bloom: 0.45, bloomMax: 2.2, recover: 7,
-    recoil: 1.3, recoilYaw: 0.4, head: 2.0, ironZoom: 1.3, sights: ['iron'], adsTime: 0.12, speedMul: 1.05, snd: 'pistol', tracerEvery: 1,
+  m1911: {
+    id: 'm1911', name: 'Пистолет M1911', short: 'M1911', auto: false, rpm: 270, side: true, cal: '11,43 мм',
+    dmg: [40, 22], fall: [9, 27], range: 130, mag: 7, reserve: 42, reload: 1.8,
+    hip: 1.5, ads: 0.36, moveAdd: 0.9, bloom: 0.62, bloomMax: 2.3, recover: 6.5,
+    recoil: 2.0, recoilYaw: 0.5, head: 1.9, ironZoom: 1.35, sights: ['iron'], adsTime: 0.13, speedMul: 1.05, snd: 'pistol', tracerEvery: 1, kick: 0.045,
+  },
+  c96: {
+    id: 'c96', name: 'Пистолет C96', short: 'C96', auto: false, rpm: 360, side: true, cal: '7,63 мм',
+    dmg: [27, 19], fall: [17, 50], range: 190, mag: 10, reserve: 50, reload: 2.3,
+    hip: 1.9, ads: 0.26, moveAdd: 1.0, bloom: 0.44, bloomMax: 2.2, recover: 7,
+    recoil: 1.15, recoilYaw: 0.42, head: 2.0, ironZoom: 1.4, sights: ['iron'], adsTime: 0.16, speedMul: 1.03, snd: 'pistol', tracerEvery: 1,
+  },
+  c93: {
+    id: 'c93', name: 'Пистолет C93', short: 'C93', auto: false, rpm: 260, side: true, cal: '7,65 мм',
+    dmg: [32, 23], fall: [19, 54], range: 200, mag: 8, reserve: 40, reload: 2.2,
+    hip: 2.3, ads: 0.16, moveAdd: 1.1, bloom: 0.36, bloomMax: 1.9, recover: 7,
+    recoil: 0.95, recoilYaw: 0.28, head: 2.0, ironZoom: 1.45, sights: ['iron'], adsTime: 0.2, speedMul: 1.02, snd: 'pistol', tracerEvery: 1,
+  },
+  nagant: {
+    id: 'nagant', name: 'Револьвер системы Нагана обр. 1895', short: 'Наган', auto: false, rpm: 168, side: true, cal: '7,62 мм',
+    dmg: [44, 28], fall: [13, 36], range: 150, mag: 7, reserve: 42, reload: 3.7,
+    hip: 1.45, ads: 0.34, moveAdd: 0.8, bloom: 0.55, bloomMax: 2.2, recover: 6,
+    recoil: 1.75, recoilYaw: 0.4, head: 2.0, ironZoom: 1.35, sights: ['iron'], adsTime: 0.13, speedMul: 1.05, snd: 'pistol', tracerEvery: 1, kick: 0.04,
   },
 };
 
@@ -253,7 +274,7 @@ export const DEFAULT_SETTINGS = {
 };
 // Названия оружия для ленты убийств
 export const WNAME = {
-  smg: 'ПП-18', semi: 'СВ-16', lmg: 'РП-15', bolt: 'СН-98', revolver: 'револьвер', pistol: 'пистолет', frag: 'граната', at: 'ПТ-граната',
+  smg: 'ПП-18', semi: 'СВ-16', lmg: 'РП-15', bolt: 'СН-98', p08: 'P08', m1911: 'M1911', c96: 'C96', c93: 'C93', nagant: 'наган', frag: 'граната', at: 'ПТ-граната',
   shotgun: 'ОР-97', auto: 'АВ-16', hmg: 'СП-08', carbine: 'КК-95', atr: 'ПТР-18', gas: 'газ', gun: 'орудие', car: 'броневик', blast: 'взрыв боеприпасов',
   flame: 'огнемёт', belt: 'ТП-18', gl: 'гранатомёт', sabre: 'сабля', horse: 'копыта',
   plane: 'самолёт', bomb: 'авиабомба', flak: 'зенитка', crash: 'крушение',

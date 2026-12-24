@@ -74,7 +74,7 @@ def build():
     cut(r, tube(100, 143, 5.2, seg=26)); g.add(bev(r, 0.4, 2), 'blued', tess=10)
     for s in (-1, 1): g.add(bev(ext([(82, 3), (91, 3), (91, 9.4, 2), (82, 9.4, 1)], 2.4, s * 8.4), 0.4, 1), 'blued')
     # Мушка и секторный прицел с нониусом
-    g.add(bev(ext([(MUZ - 13, 5), (MUZ - 1, 5), (MUZ - 2, 7.6, 1.4), (MUZ - 12, 7.6, 1.4)], 8), 0.5, 2), 'blued'); g.add(bev(ext([(MUZ - 12, 7), (MUZ - 1.8, 7), (MUZ - 3.6, 11), (MUZ - 7, SIGHT - .3, 1.4), (MUZ - 9.4, SIGHT, .3), (MUZ - 10.4, 9, 1)], 2.0), 0.22, 1), 'blued2'); g.add(ext([(MUZ - 9.75, SIGHT - 2.2), (MUZ - 9.2, SIGHT - 2.2), (MUZ - 8.9, SIGHT - .1), (MUZ - 9.4, SIGHT - .1)], 1.6), 'white')
+    g.add(bev(ext([(MUZ - 13, 5), (MUZ - 1, 5), (MUZ - 2, 7.6, 1.4), (MUZ - 12, 7.6, 1.4)], 8), 0.5, 2), 'blued'); g.add(bev(ext([(MUZ - 12, 7), (MUZ - 1.8, 7), (MUZ - 3.6, 11), (MUZ - 7, SIGHT - .3, 1.4), (MUZ - 9.4, SIGHT, .3), (MUZ - 10.4, 9, 1)], 2.5), 0.22, 1), 'blued2'); g.add(ext([(MUZ - 10.35, SIGHT - 5), (MUZ - 9, SIGHT - 5), (MUZ - 8.6, SIGHT + .03), (MUZ - 9.6, SIGHT + .03)], 1.8), 'white')
     g.add(bev(ext([(15, 8.4), (86, 8.4), (86, 10.2, 1), (15, 10.2, .6)], 13.4), 0.4, 1), 'blued', tess=12)
     lf = ext([(14, 10.4), (17.4, 10.4), (78, 9.8), (84, 9.8), (84, 12.2, 1.4), (74, 12.8, 10), (46, 14.8, 40), (22, 15, 6), (18.6, SIGHT, .5), (14, SIGHT, .5)], 10.4); cut(lf, extu([(-1.5, SIGHT + 1), (0, SIGHT - 3), (1.5, SIGHT + 1)], 10, 16)); g.add(bev(lf, 0.3, 1), 'blued2', tess=9)
     for s in (-1, 1): g.add(bev(ext([(74, 9.6), (86, 9.6), (86, 13.4, 3), (76, 13.4, 3)], 2, s * 6.4), 0.4, 1), 'blued')

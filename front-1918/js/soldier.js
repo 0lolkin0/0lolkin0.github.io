@@ -2,7 +2,7 @@
 // Внешний вид — в figure.js, позы и отрисовка — в troops.js
 import * as THREE from './three.module.min.js';
 import { clamp, lerp, DEG, TAU, dirFromYawPitch } from './util.js';
-import { TEAMS, WEAPONS, CLASS_BY_ID, SIGHTS, ELITES, GADGETS, STANCE, BIPOD, sightZoom } from './config.js';
+import { TEAMS, WEAPONS, CLASS_BY_ID, SIGHTS, ELITES, GADGETS, STANCE, BIPOD, sightZoom, SIDEARMS } from './config.js';
 import { PLAY } from './world.js';
 import { GUN } from './models.js';
 
@@ -49,8 +49,14 @@ export class Soldier {
   setClass(id, wid) {
     this.cls = CLASS_BY_ID[id];
     this.elite = null;
-    this.slots = [this.cls.weapons.includes(wid) ? wid : this.cls.weapon, TEAMS[this.team].sidearm];
+    this.slots = [this.cls.weapons.includes(wid) ? wid : this.cls.weapon, this.pickSide()];
     this.slot = 0;
+  }
+  // Личное оружие: у игрока — выбранное на экране высадки, у бота — из того, что выдают его стороне
+  pickSide() {
+    const T = TEAMS[this.team], my = this.game.save.side;
+    if (this.isPlayer) return SIDEARMS.includes(my) ? my : T.sidearm;
+    return T.sidearms[Math.floor(Math.random() * T.sidearms.length)];
   }
   // Особый набор с площадки: своё оружие, запас здоровья и броня — до гибели
   becomeElite(kit) {
@@ -102,6 +108,7 @@ export class Soldier {
     // Боты берут разное оружие своего класса и разные гранаты
     if (this.bot) {
       const ws = this.cls.weapons;
+      this.slots[1] = this.pickSide();
       this.slots[0] = Math.random() < 0.55 ? ws[0] : ws[Math.floor(Math.random() * ws.length)];
       const r = Math.random();
       this.nadeType = r < 0.72 ? 'frag' : r < 0.9 ? 'gas' : 'smoke';

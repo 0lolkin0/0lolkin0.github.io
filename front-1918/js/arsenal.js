@@ -20,7 +20,7 @@ export async function loadArsenal(url = 'models/guns.bin') {
   return PACK;
 }
 // Встроенная распаковка браузера; в старых (iOS до 16.4) — своя
-async function inflate(buf) {
+export async function inflate(buf) {
   if (typeof DecompressionStream === 'function') {
     try { return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer(); } catch (_) {}
   }

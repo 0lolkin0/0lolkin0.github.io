@@ -305,8 +305,7 @@ def lmg(g):
     for s in (-1, 1): g.add(bev(ext([(746, H - 16), (760, H - 16), (758, H + 3, 2), (748, H + 3, 2)], 2, s * 9.4), 0.5, 1), 'blued')
     g.add(bev(box(21, 3, 14, 753, H - 15), 0.5, 1), 'blued')
     g.add(bev(ext([(-34, 14), (6, 32), (6, 38, 2), (-8, 38, 2), (-34, 24, 3)], 24), 0.7, 2), 'blued')
-    for s in (-1, 1): g.add(bev(box(3, 62, 4.4, -12, 66, s * 9.6), 0.5, 1), 'blued')
-    g.add(bev(box(22, 4, 4.8, -12, H + 3), 0.5, 1), 'blued')
+    for s in (-1, 1): g.add(bev(box(3, 62, 4.4, -12, H - 35, s * 9.6), 0.5, 1), 'blued')
     n = ext([(-15.6, H - 14), (-8.6, H - 14), (-8.6, H, 0.5), (-15.6, H, 0.5)], 17); cut(n, extu([(-1.9, H + 1), (0, H - 4), (1.9, H + 1)], 20, -12)); g.add(bev(n, 0.35, 1), 'blued2'); g.add(bev(box(24, 5, 7, -12, 72), 0.6, 2), 'blued2'); g.add(bev(pin(-12, 72, 4.4, 11, 17), 0.5, 1), 'steel2')
     g.part('trigger', (52, -42, 0)); g.add(trig(50, -42, 22), 'steel2')
     g.part('bolt'); h = uni(ext([(128, 6.4, 1), (146, 6.4, 1), (146, 13.4, 1), (128, 13.4, 1)], 14, 26), leg((137, 10, 30), (137, 10, 52), 5, 4.6, 20)); uni(h, ball(7, 137, 10, 53, seg=26)); g.add(bev(h, 0.5, 2, 45), 'steel2', auto=60, tess=9)
@@ -494,3 +493,53 @@ def scope3(g):
 def mount(g):
     """Стойка кронштейна: верх — ось прицела, низ растягивается до коробки."""
     g.part('body'); g.add(bev(ext([(-8, -100), (8, -100), (8, -14, 1), (-8, -14, 1)], 13), 0.8, 1), 'blued', tess=0); g.meta = dict()
+
+# ---------------- Рукава: ось — предплечье канонической правой руки (запястье в нуле, локоть при u = -253) ----------------
+def cloth_tube(sts, seg=72, rings=70, amp=1.0, seed=0, fold=1.0):
+    """Труба ткани со складками: кольцевые заломы у сгиба, продольные — от натяжения."""
+    from mathutils import noise
+    if LOD_(): seg, rings = 18, 14
+    D = np.array(spline(sts, 6)); us = np.linspace(D[0][0], D[-1][0], rings); bm = bmesh.new(); R = []
+    for u in us:
+        r = float(np.interp(-u, -D[:, 0], D[:, 1])); f = float(np.interp(-u, -D[:, 0], D[:, 2])); cv = u * 18 / 253; ring_ = []
+        for k in range(seg):
+            a = 2 * math.pi * k / seg; c, s = math.cos(a), math.sin(a); p = Vector((c * 1.5 + seed, s * 1.5, u * .021)); w = noise.fractal(p, 1.0, 2.0, 3); d = noise.noise(Vector((c * .8 + seed * 3, s * .8 + 5, u * .055 + 1.7 * math.sin(a + seed)))); z = noise.noise(Vector((c * 3.1, s * 3.1 + seed, u * .012)))
+            rr = r + f * (abs(d) ** .7 * (1 if d > 0 else -.6) * 4.2 * fold + w * 1.9 + z * 1.1) * amp; ring_.append(bm.verts.new(V(u, cv + s * rr * .95, c * rr)))
+        R.append(ring_)
+    for a, b in zip(R, R[1:]):
+        for k in range(seg): bm.faces.new((a[k], b[k], b[(k + 1) % seg], a[(k + 1) % seg]))
+    return new('cloth', bm)
+def LOD_(): import lib; return lib.LOD
+def cuff_ring(u0, u1, r, t, seg=72):
+    cv = (u0 + u1) / 2 * 18 / 253; n = lambda q: 1 if not LOD_() else 1; o = rev([(u0, r - t), (u0, r), (u0 - 1.6, r + 1.3), (u1 + 1.6, r + 1.5), (u1, r + .4), (u1, r - t)], v=cv, seg=seg, closed=True)
+    for q in o.data.vertices: q.co.y = (q.co.y - cv) * .95 + cv; a = math.atan2(q.co.y - cv, q.co.x); k = 1 + .012 * math.sin(a * 5 + q.co.z * .06) + .01 * math.sin(a * 11); q.co.x *= k; q.co.y = (q.co.y - cv) * k + cv
+    return o
+
+@gun('sleeve')
+def sleeve(g):
+    g.part('body'); g.add(cloth_tube([(-34, 39.5, .1), (-56, 41.5, .3), (-74, 45, .8), (-110, 49, 1), (-180, 54, 1), (-250, 60, 1), (-330, 64, 1), (-420, 66, 1)], seed=1.3), 'uniform', auto=70)
+    g.add(bev(cuff_ring(-9, -58, 43.2, 2.4), .5, 1, 50), 'uniform', tess=9, auto=60)
+    g.add(rev([(-11, 41), (-44, 40), (-44, 39), (-11, 39.6)], v=-2, seg=48, closed=True), 'lining', auto=60)         # подкладка внутри обшлага
+    for i in (0, 1):
+        for q in (bev(pin(-22 - i * 21, 0, 6.4, 0, 2.6, 28), .8, 2, 40), ring(-22 - i * 21, 0, 2.7, 4.6, .5, 24)): q.data.transform(Matrix.Translation(V(-22 - i * 21, 14, 41.6)) @ Matrix.Rotation(math.radians(14), 4, 'Z') @ Matrix.Translation(-V(-22 - i * 21, 0, 0))); g.add(q, 'brass2', auto=45)
+    g.meta = dict()
+
+@gun('sleeve_hot')
+def sleeve_hot(g):
+    """Рукав закатан до середины предплечья: пустыня."""
+    g.part('body'); g.add(cloth_tube([(-168, 55, .5), (-210, 59, 1), (-270, 64, 1), (-340, 67, 1), (-420, 68, 1)], seed=4.1, rings=46), 'uniform', auto=70)
+    for i, (u0, u1, r) in enumerate(((-140, -176, 53.5), (-146, -184, 57.5))): g.add(bev(cuff_ring(u0, u1, r, 3.4), 1.4, 2, 50), 'uniform' if i else 'lining', tess=9, auto=60)
+    g.meta = dict()
+
+@gun('bayonet')
+def bayonet(g):
+    """Штык-нож: крепится под стволом, рукоять с деревянными щёчками."""
+    g.part('body'); V0 = -14
+    bl = ext([(20, V0 + 8), (330, V0 + 7), (392, V0 + 1.5, 2), (330, V0 - 11, 60), (120, V0 - 13), (20, V0 - 13)], 5.6)
+    for s in (-1, 1): cut(bl, ext([(34, V0 + 3), (300, V0 + 2.4, 2), (300, V0 - 3.4, 2), (34, V0 - 4.4)], 1.9, s * 3.1))
+    cut(bl, ext([(20, V0 - 16), (400, V0 - 16), (396, V0 + 1), (330, V0 - 11.6), (120, V0 - 13.4), (20, V0 - 13.4)], 20)) if False else None
+    g.add(bev(bl, 1.6, 2), 'steel', tess=20)
+    g.add(bev(ext([(12, V0 - 17, 2), (20, V0 - 17, 2), (20, 11, 3), (12, 11, 3)], 13), 0.8, 2), 'blued2'); g.add(bev(rev([(12, 11.4), (20, 11.4), (20, 8.6), (12, 8.6)], v=12 - 12, seg=36, closed=True), .6, 1), 'blued2')
+    for s in (-1, 1): h = ext([(-96, V0 + 8, 3), (12, V0 + 8), (12, V0 - 12), (-40, V0 - 13.4, 30), (-88, V0 - 12, 8), (-98, V0 - 17, 3)], 7.4, s * 6.4); bev(h, 2.6, 3); g.add(h, 'wood2', tess=9); [g.add(bev(pin(u, V0 - 2, 3, min(s * 9.6, s * 10.8), max(s * 9.6, s * 10.8), 20), .4, 1), 'steel2') for u in (-20, -70)]
+    g.add(bev(ext([(-118, V0 + 8, 3), (-96, V0 + 8), (-98, V0 - 17), (-112, V0 - 21, 5), (-120, V0 - 12, 4)], 15), 1.2, 2), 'blued2', tess=9)
+    g.meta = dict()

@@ -151,10 +151,10 @@ export class Combat {
     } else {
       g.effects.flash(_m.x, _m.y, _m.z, w.bigFlash ? 6 : 3.5, 12, 0.06, 0xffc070);
       // Гильза из затвора (у револьвера гильзы остаются в барабане); у ружья — красная картонная
-      if (w.id !== 'revolver' && !w.proj) {
+      if (w.id !== 'nagant' && !w.proj) {
         const c = g.camera, cq = c.quaternion;
         _c1.set(1, 0, 0).applyQuaternion(cq); _c2.set(0, 1, 0).applyQuaternion(cq); _c3.set(0, 0, -1).applyQuaternion(cq);
-        const ex = c.position.x + _c3.x * 0.35 + _c1.x * 0.1 - _c2.x * 0.1, ey = c.position.y + _c3.y * 0.35 + _c1.y * 0.1 - _c2.y * 0.1, ez = c.position.z + _c3.z * 0.35 + _c1.z * 0.1 - _c2.z * 0.1;
+        const e0 = g.viewmodel.ejectWorld(_pd) || _pd.copy(c.position).addScaledVector(_c3, 0.35), ex = e0.x, ey = e0.y, ez = e0.z;
         const sp = rand(1.8, 2.8);
         g.effects.casing(ex, ey, ez, _c1.x * sp + _c2.x * 1.4 + s.vel.x, _c1.y * sp + _c2.y * 1.4 + rand(0.5, 1.2), _c1.z * sp + _c2.z * 1.4 + s.vel.z,
           w.pellets ? 0xa33a2a : 0xc9a24a, w.pellets || w.vehicleDmg ? 1.35 : 1);

@@ -101,7 +101,7 @@ def make(name):
 def link():
     head = dict(guns={}); body = b''
     for f in sorted(os.listdir(CACHE)):
-        if not f.endswith('.json') or f.endswith('.mesh.json') or f.endswith('.pose.json') or f.endswith('.hands.json'): continue
+        if not f.endswith('.json') or '.' in f[:-5]: continue   # рядом лежат сетки для хвата, позы и затенение рук
         n = f[:-5]; j = json.load(open(os.path.join(CACHE, f))); b = open(os.path.join(CACHE, n + '.bin'), 'rb').read(); at = len(body)
         for p in j['parts'].values(): p['at'] = at; at += p['n'] * 18 + p['i'] * 2
         assert at - len(body) == len(b), (n, at - len(body), len(b)); body += b

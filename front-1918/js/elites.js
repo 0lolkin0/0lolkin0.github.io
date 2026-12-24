@@ -3,7 +3,7 @@
 import * as THREE from './three.module.min.js';
 import { GeoBuilder, rand, TAU } from './util.js';
 import { ELITES } from './config.js';
-import { addWeaponGeo } from './models.js';
+import { gunPart } from './arsenal.js';
 
 const FIRST = [45, 70], AGAIN = [95, 120];
 const HOLD_BOTS = 12; // столько секунд новый набор ждёт игрока: боты его не трогают
@@ -26,14 +26,7 @@ function crateGeo() {
 }
 // Содержимое: оружие поперёк ящика, баллоны, панцирь или мешок с гранатами и жёлтый вымпел
 function loadGeo(id) {
-  const b = new GeoBuilder(), k = ELITES[id];
-  const w = new GeoBuilder();
-  addWeaponGeo(w, k.weapon, 0, 0, 0);
-  const g = w.build();
-  g.rotateY(Math.PI / 2); g.translate(0.3, 0.52, 0.05);
-  b.add(g, GeoBuilder.mat(0, 0, 0), 0xffffff, 0);
-  // Цвета оружия переносим из его модели
-  b.col.length = 0; b.col.push(...g.attributes.color.array);
+  const b = new GeoBuilder();
   if (id === 'flamer') for (const s of [-1, 1]) { b.cyl(0.082, 0.082, 0.4, 12, -0.2 + s * 0.1, 0.3, -0.12, 0x6b3a2a, 0, 0, 0); b.cyl(0.03, 0.03, 0.06, 8, -0.2 + s * 0.1, 0.52, -0.12, 0x9a7d43); }
   else if (id === 'guard') { b.sphere(0.24, -0.25, 0.4, -0.1, 0x63645c, 1, 0.9, 0.5, 2); for (let i = 0; i < 3; i++) b.box(0.3, 0.1, 0.03, 0.15, 0.34 + i * 0.05, -0.16 + i * 0.03, 0x55574e, 0, -0.4); }
   else for (let i = 0; i < 5; i++) b.cyl(0.03, 0.03, 0.12, 8, -0.36 + i * 0.08, 0.36, -0.12, 0x9a7d43, 0.3);
@@ -65,6 +58,9 @@ export class Kits {
       const box = new THREE.Mesh(this.crate, this.mat), load = new THREE.Mesh(loadGeo(kit.id), this.mat), flag = new THREE.Mesh(cloth, this.clothMat);
       for (const m of [box, load, flag]) { m.castShadow = true; m.receiveShadow = true; root.add(m); }
       flag.position.set(0.5, 2.25, -0.24);
+      // Само оружие лежит поперёк ящика
+      const gun = new THREE.Mesh(gunPart(kit.weapon, 'lod1', true), this.mat);
+      gun.rotation.set(0, Math.PI / 2, 0); gun.position.set(0.3, 0.54, 0.05); gun.castShadow = true; load.add(gun);
       load.visible = flag.visible = false;
       game.scene.add(root);
       this.list.push({ x: sp.x, y, z: sp.z, kit, flag: f, root, load, cloth: flag, ready: false, t: rand(FIRST[0], FIRST[1]), readyAt: 0, bot: null });

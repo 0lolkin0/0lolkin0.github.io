@@ -3,7 +3,7 @@ import { clamp, lerp, angleDiff, yawTo, rand, pick, DEG, TAU } from './util.js';
 import { GRENADE } from './config.js';
 import { flyBot } from './aircraft.js';
 
-const PREF_RANGE = { smg: 28, semi: 60, lmg: 55, bolt: 110, revolver: 18, pistol: 18, shotgun: 13, auto: 45, hmg: 62, carbine: 80, atr: 110, flame: 9, belt: 50, gl: 38 };
+const PREF_RANGE = { smg: 28, semi: 60, lmg: 55, bolt: 110, p08: 18, m1911: 16, c96: 24, c93: 26, nagant: 18, shotgun: 13, auto: 45, hmg: 62, carbine: 80, atr: 110, flame: 9, belt: 50, gl: 38 };
 
 export class BotBrain {
   constructor(soldier, game) {

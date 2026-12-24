@@ -12,6 +12,9 @@ import { Airship, AirshipModel } from './airship.js';
 import { Plane, Chutes } from './aircraft.js';
 import { Combat } from './combat.js';
 import { ViewModel } from './viewmodel.js';
+import { loadArsenal, gunMeta } from './arsenal.js';
+import { loadHands } from './hands.js';
+import { fillGuns } from './models.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Gfx, makeSky, Grass } from './gfx.js';
@@ -746,7 +749,7 @@ class Game {
       const w = WEAPONS[c.weapons.includes(this.save.loadout[c.id]) ? this.save.loadout[c.id] : c.weapon], gd = GADGETS[c.gadget];
       const b = document.createElement('button');
       b.className = 'classBtn' + (p.cls.id === c.id ? ' sel' : '');
-      const side = WEAPONS[TEAMS[p.team].sidearm];
+      const side = WEAPONS[p.pickSide()];
       b.innerHTML = `<b>${c.name}</b><span>${w.short} + ${side.short.toLowerCase()} · ${gd.short} ×${c.gadgetCount} · гранат ×${c.grenades}</span><small>${c.desc}</small>`;
       b.onclick = () => { this.audio.ui(); p.setClass(c.id, this.save.loadout[c.id]); this.save.lastClass = c.id; this.persist(); this.renderClassList(); };
       box.appendChild(b);
@@ -2179,7 +2182,11 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !AUT
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }
 
+// Сначала — модели оружия и рук (один раз, дальше берутся из кэша), потом сама игра
 try {
+  const [guns, hands] = await Promise.all([loadArsenal(), loadHands()]);
+  if (!guns || !hands) throw new Error('Не загрузились модели оружия (папка models). Проверьте соединение и обновите страницу.');
+  fillGuns(Object.keys(WEAPONS), gunMeta);
   window.__game = new Game();
   document.body.classList.add('ready');
 } catch (e) {

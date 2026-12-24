@@ -224,5 +224,36 @@ def run(name):
     for w, i in zip('ПЛ', info): print(name, w, 'цена', round(i['cost'], 1), 'внутрь', round(i['pen'], 1), 'мм,', i['deep'], 'точек; касание', {k: v for k, v in i['touch'].items() if v > 5})
     print(name, round(time.time() - t0, 1), 'с', flush=True)
 
+# ---------- Перезарядка: левая держит магазин, обойму или патрон, правая — рукоять затвора ----------
+def left_rod(H, C, axis, dors, r=12, thumb=None, **kw):
+    """Левая кисть обхватывает стержень: axis — от мизинца к указательному, dors — куда смотрит тыл кисти."""
+    R = basis(axis, dors); t = C - R @ np.array([4., -14 - r, -82]); th = np.array(thumb, float) if thumb is not None else C + R @ np.array([20., -18 - 2 * r, -72])
+    pr = dict(RELAX); pr.update({f'f{a}1': (44, 0, 0) for a in '2345'}); pr.update({f'f{a}2': 56 for a in '2345'}); pr.update({f'f{a}3': 32 for a in '2345'}); pr.update(thumb_to(H, R.T @ (th - t), np.array([-.2, -.2, -1.])))
+    c = dict(WRAP); c.update({'f21': 1.2, 'f22': 1.6, 'f23': 1.6}); c.update(kw.get('contact', {})); return H.solve(R, t, c, [(pad(H, 'f13', .2, 1.0), th, 1.2)], pr, it=kw.get('it', 45), move=(18, 28))
+S_ = math.sin; C_ = math.cos
+def ax_(A): a = math.radians(A); return [0, C_(a), -S_(a)]      # вверх вдоль рукояти с наклоном A
+MAGS = {   # (точка хвата, ось, тыл кисти, радиус)
+    'p08': ((-12, -106), ax_(35), (-.75, -.55, .3), 9), 'm1911': ((19, -112), ax_(12), (-.75, -.55, .3), 9), 'c93': ((66, -106), ax_(4), (-.75, -.55, .3), 9),
+    'c96': ((104, 92), ax_(0), (-1, .15, .25), 13), 'bolt': ((118, 62), ax_(0), (-1, .15, .25), 16), 'carbine': ((118, 52), ax_(0), (-1, .15, .25), 16),
+    'semi': ((133, -92), ax_(0), (-1, -.1, .2), 22), 'auto': ((154, -134), ax_(-14), (-1, -.1, .2), 22), 'smg': ((232, 0, -150), [1., 0, 0], (0, -1, .25), 11),
+    'lmg': ((118, 58, -88), [0, 0, -1.], (-.35, -1, 0), 20), 'hmg': ((228, -112, 82), [0, 0, -1.], (.1, -1, 0), 26), 'belt': ((228, -150, 72), [0, 0, -1.], (-.1, -1, 0), 30),
+    'shotgun': ((139, 0), [0, 0, -1.], (.45, -.89, 0), 11), 'gl': ((112, 0), [0, 0, -1.], (.45, -.89, 0), 22), 'atr': ((184, 12), [0, 0, 1.], (.34, .94, 0), 11), 'nagant': ((112, 0), [0, 0, -1.], (.45, -.89, 0), 6)}
+def right_knob(H, K, r=9.5):
+    """Правая берёт шарик рукояти затвора: снизу-спереди два пальца, сзади большой."""
+    f = norm(np.array([-.62, .10, -.78])); d = norm(np.array([.70, .45, -.50])); R = basis(np.cross(d, -f), d); C = G(*K); t = C - R @ np.array([-30., -34, -128]); pr = dict(RELAX); pr.update({'f21': (36, 0, 0), 'f22': 42, 'f23': 22, 'f31': 44, 'f32': 48, 'f33': 24, 'f41': 56, 'f42': 60, 'f51': 60, 'f52': 62})
+    F_ = C + (R @ np.array([0, 0, -1.])) * (r + 1); B_ = C - (R @ np.array([0, 0, -1.])) * (r + 1); pr.update(thumb_to(H, R.T @ (B_ - t), [.2, -.1, -1]))
+    return H.solve(R, t, {'f22': .5, 'f32': .4}, [(pad(H, 'f23', .2, .95), F_ + R @ np.array([-2., -1, 0]), 7), (pad(H, 'f33', .2, .95), F_ + R @ np.array([9., -2, 3]), 3), (pad(H, 'f13', .2, 1.), B_, 7)], pr, it=60, move=(40, 40))
+
+def extra(name):
+    """Дополнительные позы дописываются в файл поз оружия."""
+    t0 = time.time(); M = json.load(open(os.path.join(CACHE, name + '.json')))['meta']; f = os.path.join(CACHE, name + '.pose.json'); out = json.load(open(f)); H0 = load(); msg = []; show = {}
+    if name in MAGS:
+        c, ax, d, r = MAGS[name]; C = G(*c); lo, hi = box_of([C], 105); hl = Hand(H0, True); g = Grasp(hl, Field(lo, hi, 2.6).fill(gun_tree(name, lo, hi, parts=['mag'], voxel=1.2))); q = left_rod(g, C, ax, d, r); q = g.solve(q['R'], q['t'], dict(WRAP, f21=1.2, f22=1.6, f23=1.6), [], q['th'], it=20, move=(8, 12), pen=5); out['LM'] = dump(q, hl); msg.append('магазин %.0f/%.1f' % (q['info']['cost'], q['info']['pen'])); show['l'] = hl.skin(hl.mats(q['th'])) @ q['R'].T + q['t']; show['fl'] = hl.F
+    K = (M.get('bolt') or {}).get('knob')
+    if K and M['bolt']['kind'] in ('turn', 'pull'):
+        C = G(*K); lo, hi = box_of([C], 110); hr = Hand(H0); g = Grasp(hr, Field(lo, hi, 2.4).fill(gun_tree(name, lo, hi))); q = right_knob(g, K, 13 if name == 'atr' else 9.5); out['RB'] = dump(q, hr); msg.append('затвор %.0f/%.1f' % (q['info']['cost'], q['info']['pen'])); show['r'] = hr.skin(hr.mats(q['th'])) @ q['R'].T + q['t']; show['fr'] = hr.F
+    json.dump(out, open(f, 'w')); json.dump(dict(r=(show.get('r', np.zeros((1, 3))) * .001).round(5).tolist(), l=(show.get('l', np.zeros((1, 3))) * .001).round(5).tolist(), fr=show.get('fr', []), fl=show.get('fl', [])), open(os.path.join(CACHE, name + '.x.hands.json'), 'w')); print(name, '; '.join(msg), round(time.time() - t0, 1), 'с', flush=True)
+
 if __name__ == '__main__':
+    if '--extra' in sys.argv: [extra(n) for n in sys.argv[1:] if n[0] != '-']; sys.exit()
     for n in sys.argv[1:]: run(n)

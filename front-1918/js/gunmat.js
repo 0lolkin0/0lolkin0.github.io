@@ -35,7 +35,7 @@ export function gunNoise(size = 512) {
 }
 
 const PARS = `
-uniform sampler2D uGun; uniform float uWear; uniform vec3 uTint;
+uniform sampler2D uGun; uniform float uWear; uniform vec3 uTint; uniform float uGlove; uniform vec3 uGloveC; uniform float uAOk;
 varying vec3 vGP; varying vec3 vGN; varying vec4 vGM; varying vec3 vGX; varying vec3 vGY; varying vec3 vGZ;
 vec4 gTri(vec3 p, vec3 w) { return texture2D(uGun, p.zy) * w.x + texture2D(uGun, p.zx) * w.y + texture2D(uGun, p.xy) * w.z; }
 // Волокна дерева: a — вдоль, b — поперёк (мм)
@@ -54,27 +54,35 @@ float gHeight(vec3 p, vec3 w, float k) {
   if (k == 6.0 || k == 10.0) { float s = k == 6.0 ? 0.8 : 1.05; vec2 q = vec2(p.y * 0.82 + p.z * 0.57, p.z * 0.82 - p.y * 0.57); return min(gLine(dot(q, vec2(0.5, 0.866)) * s), gLine(dot(q, vec2(0.5, -0.866)) * s)) * 0.3; }
   if (k == 9.0) { return gTri(p * 0.05, w).r * 0.05; }
   if (k == 4.0) { vec4 t = gTri(p * 0.016, w); return t.a * 0.1 + t.r * 0.04; }
-  if (k == 5.0) { return (sin(p.z * 7.0) * sin((p.y + p.x) * 7.0)) * 0.05; }
+  if (k == 5.0) { return (sin(p.z * 5.2) * sin((p.y + p.x) * 5.2)) * 0.05 + gTri(p * 0.012, w).r * 0.22; }
+  if (k == 3.0) { vec4 t = gTri(p * 0.031, w); return t.a * 0.014 + gTri(p * 0.009, w).r * 0.08 - gTri(p * vec3(0.05, 0.05, 0.014), w).g * 0.05; }
+  if (k == 12.5) { return abs(sin(p.x * 1.9) ) * abs(sin(p.z * 1.35 + step(0.0, sin(p.x * 1.9)) * 1.57)) * 0.55 + gTri(p * 0.03, w).r * 0.2; }
   if (k == 13.0) { float a = atan(p.y, p.x) * 6.0; return min(gLine(a + p.z * 0.6), gLine(a - p.z * 0.6)) * 0.25; }
   return -gTri(p * 0.021, w).g * 0.012 + gTri(p * 0.03, w).r * 0.004;
 }`;
 
 // opts.tint — множитель цвета (форма для рукавов), opts.wear — насколько вытерто
+// opts.skin — кожа рук: перчатки (glove — докуда по пальцам, gloveC — цвет) и плавный переход к позе без опоры (aok)
 export function gunMaterial(gfx, opts = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   m.envMapIntensity = opts.env ?? 1.05;
-  const U = (m.userData.U = { uGun: { value: gunNoise() }, uWear: { value: opts.wear ?? 1 }, uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) } });
+  const U = (m.userData.U = { uGun: { value: gunNoise() }, uWear: { value: opts.wear ?? 1 }, uTint: { value: new THREE.Color(opts.tint ?? 0xffffff) }, uGlove: { value: opts.glove ?? 0 }, uGloveC: { value: new THREE.Color(opts.gloveC ?? 0x5a5248) }, uAOk: { value: 1 }, uCut: { value: -1e9 } });
   m.defines = { GUN_HQ: 1 };
+  if (opts.skin) m.defines.SKIN = 1;
+  if (opts.cut) m.defines.CUT = 1; // патроны, ушедшие вниз в окно, сплющиваются на уровне uCut и не вылезают снизу
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 aPbr; varying vec3 vGP; varying vec3 vGN; varying vec4 vGM; varying vec3 vGX; varying vec3 vGY; varying vec3 vGZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGP = position * 1000.0; vGN = objectNormal; vGM = aPbr; vGX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0)); vGY = normalize(normalMatrix * vec3(0.0, 1.0, 0.0)); vGZ = normalize(normalMatrix * vec3(0.0, 0.0, 1.0));');
+      .replace('#include <common>', '#include <common>\nattribute vec4 aPbr; uniform float uGlove; uniform float uCut; varying vec3 vGP; varying vec3 vGN; varying vec4 vGM; varying vec3 vGX; varying vec3 vGY; varying vec3 vGZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGP = position * 1000.0; vGN = normal; vGM = aPbr;\n#ifdef SKIN\n transformed += normal * 0.0017 * (1.0 - smoothstep(uGlove - 0.012, uGlove + 0.004, aPbr.w)) * step(0.01, uGlove);\n#endif\n#ifdef CUT\n transformed.y = max(transformed.y, uCut * 0.001);\n#endif\n vGX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0)); vGY = normalize(normalMatrix * vec3(0.0, 1.0, 0.0)); vGZ = normalize(normalMatrix * vec3(0.0, 0.0, 1.0));');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + PARS)
       .replace('#include <color_fragment>', `
         vec3 gW = pow(abs(normalize(vGN)), vec3(5.0)); gW /= dot(gW, vec3(1.0));
         float gK = floor(vGM.z * 15.0 + 0.5), gAO = vColor.a, gMet = vGM.x, gRgh = vGM.y, gE = vGM.w;
+        #ifdef SKIN
+        gAO = mix(0.86, gAO, uAOk);
+        #endif
         vec3 gC = vColor.rgb * uTint;
         vec4 gA = gTri(vGP * 0.021, gW), gB = gTri(vGP * 0.0067 + 0.37, gW);
         float gDirt = 1.0 - smoothstep(0.35, 0.95, gAO);
@@ -105,6 +113,18 @@ export function gunMaterial(gfx, opts = {}) {
           if (gK == 6.0) { vec3 q = gWood(vGP, 1.0); gC *= 0.75 + 0.5 * q.x; }
           gC *= mix(0.72, 0.35 + 0.85 * smoothstep(0.0, 0.7, h), f); gC *= mix(1.0, 0.5, gDirt); gRgh = mix(0.62, gRgh * 0.9, h * f);
         } else if (gK == 4.0) { gC *= 0.7 + 0.45 * gA.r; gC *= mix(1.0, 0.45, gDirt); gC = mix(gC, gC * 1.5, gE * 0.5); gRgh = gRgh * (0.8 + 0.4 * gB.b); }
+        else if (gK == 3.0) {
+          if (vGM.w < uGlove) {
+            // Вязаная перчатка
+            float kn = gHeight(vGP, gW, 12.5) / 0.75; gC = uGloveC * (0.55 + 0.65 * kn) * (0.88 + 0.24 * gB.b); gRgh = 0.95; gK = 12.5; gC *= mix(1.0, 0.5, gDirt * 0.8);
+          } else {
+            // Кожа: пятнистый румянец, загар и въевшаяся окопная грязь в складках
+            vec4 gD = gTri(vGP * 0.0125 + 0.7, gW); gC *= vec3(1.0 + 0.10 * (gB.b - 0.5), 0.95 + 0.16 * (gB.b - 0.5), 0.93 + 0.2 * (gB.b - 0.5));
+            gC = mix(gC, gC * vec3(1.12, 0.86, 0.8), smoothstep(0.5, 0.9, gD.r) * 0.35);
+            float dirt = smoothstep(0.52, 0.86, gD.b * 0.62 + gA.r * 0.3 + gDirt * 0.28); gC = mix(gC, vec3(0.085, 0.058, 0.038), dirt * 0.42 + gDirt * 0.22);
+            gC *= mix(vec3(1.0), vec3(0.86, 0.62, 0.55), gDirt * 0.6); gRgh = gRgh * (0.86 + 0.34 * gA.r) + dirt * 0.2;
+          }
+        }
         else if (gK == 5.0) { gC *= 0.82 + 0.3 * gA.r; gC *= mix(1.0, 0.5, gDirt * 0.7); gC *= 0.92 + 0.16 * gB.b; }
         diffuseColor.rgb *= gC;`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(gRgh, 0.06, 1.0);')

@@ -35,9 +35,9 @@ const PISTOL = {
   charge: [[0.12, -0.1, -0.34], [0.1, 0.1, 0], 0.5],
   saddle: [[0.16, -0.12, -0.32], [-0.3, 0, 0], 0.3],
 };
-const HIP_FIRE = new Set(['belt', 'flame']);
+const HIP_FIRE = new Set(['belt', 'flame']), MAG_SIDE = [0, -0.12, 0.03];
 // Куда левая рука тянется за магазином или обоймой
-const MAG = { smg: [-0.1, 0, -0.2], semi: [0, -0.1, -0.13], bolt: [0.01, 0.05, -0.1], carbine: [0.01, 0.05, -0.1], atr: [0.01, 0.06, -0.1], lmg: [0, 0.09, -0.12], revolver: [-0.02, -0.03, -0.06], pistol: [0, -0.12, 0.03],
+const MAG = { smg: [-0.1, 0, -0.2], semi: [0, -0.1, -0.13], bolt: [0.01, 0.05, -0.1], carbine: [0.01, 0.05, -0.1], atr: [0.01, 0.06, -0.1], lmg: [0, 0.09, -0.12],
   shotgun: [0, -0.05, -0.12], auto: [0, -0.16, -0.2], hmg: [0.07, -0.05, -0.11], belt: [-0.12, -0.08, -0.1], flame: [0, 0.02, -0.05], gl: [0, -0.05, -0.18] };
 // Нога: стопа вынесена вперёд на f и поднята на u, таз на высоте h → углы бедра и голени
 const _leg = [0, 0];
@@ -213,7 +213,7 @@ export class SoldierRenderer {
     const a = gripAxis(wid), gr = G.grip, fo = G.fore;
     _hR.set(gr[0], gr[1] + (pist ? 0.004 : 0.012), gr[2] + 0.012).applyMatrix4(_gun);
     _bR.set(a[0], a[1], a[2]).applyQuaternion(g.gq);
-    if (pist) { _hL.set(-0.012, gr[1] - 0.006, gr[2] - 0.02).applyMatrix4(_gun); _bL.set(0, -0.95, 0.3).applyQuaternion(g.gq); } else { _hL.set(0, fo[1] + 0.016, fo[2]).applyMatrix4(_gun); _bL.set(0, 0, 1).applyQuaternion(g.gq); }
+    if (pist) { _hL.set(-0.012, gr[1] - 0.006, gr[2] - 0.02).applyMatrix4(_gun); _bL.set(0, -0.95, 0.3).applyQuaternion(g.gq); } else { _hL.set(0, fo[1] + 0.016, fo[2]).applyMatrix4(_gun); _bL.set(0, G.foreV ? -1 : 0, G.foreV ? 0 : 1).applyQuaternion(g.gq); }
     if (pr > 0.4) { this.dirChest(_pR, 0.9, -0.45, -0.25); this.dirChest(_pL, -0.9, -0.45, -0.25); } else if (g.aim > 0.5) { this.dirChest(_pR, 0.85, pist ? -0.7 : -0.42, 0.3); this.dirChest(_pL, pist ? -0.7 : -0.32, -1, 0.05); } else { this.dirChest(_pR, 0.8, -0.7, 0.6); this.dirChest(_pL, -0.75, -0.8, 0.35); }
     let slide = !pist;
     // Передёргивание затвора после выстрела
@@ -225,7 +225,7 @@ export class SoldierRenderer {
     }
     if (s.reloadT > 0 && s.weapon.reload > 0) {
       // Левая рука: к магазину, к подсумку на поясе и обратно
-      const n = s.weapon.shellReload ? 1 : 2, t = ((clamp(1 - s.reloadT / s.weapon.reload, 0, 1) * n) % 1), at = MAG[wid];
+      const n = s.weapon.shellReload ? 1 : 2, t = ((clamp(1 - s.reloadT / s.weapon.reload, 0, 1) * n) % 1), at = MAG[wid] || MAG_SIDE;
       this.chest(_u, -0.13, 0.12, -0.2);
       const m = _t.set(at[0], at[1], at[2]).applyMatrix4(_gun), k = t < 0.5 ? smooth(t * 2) : smooth(2 - t * 2);
       _hL.copy(m).lerp(_u, k);

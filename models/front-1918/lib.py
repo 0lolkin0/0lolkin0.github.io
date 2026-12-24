@@ -32,6 +32,8 @@ MATS = {
     'rubber': (0x201c1a, 0.0, 0.48, P['rubber']),
     'leather':(0x5a3a22, 0.0, 0.50, P['leather']),
     'canvas': (0x7a7050, 0.0, 0.92, P['cloth']),
+    'uniform':(0xbdbdbd, 0.0, 0.92, P['cloth']),   # окрашивается в цвет формы уже в игре
+    'lining': (0x8f8a80, 0.0, 0.95, P['cloth']),
     'hole':   (0x050505, 0.0, 0.95, P['plain']),
     'white':  (0xe9e4d0, 0.0, 0.45, P['plain']),
     'red':    (0x7c2318, 0.0, 0.45, P['plain']),
@@ -438,9 +440,10 @@ def receiver_mauser(u0=-22, bridge=(48, 84), ring_=(150, 197), r=17.2, R=9.2):
     return bev(o, 0.45, 2)
 
 def blade(u, top, base, w=2.0, l=9, mat='blued'):
+    w = max(w, 2.7)   # чуть толще настоящей: иначе с метра её не видно на экране
     """Мушка: тонкая призма со светлым кончиком. Возвращает список деталей."""
     o = ext([(u - l * .62, base), (u + l * .62, base), (u + l * .3, top, 0.6), (u - l * .3, top, 0.6)], w)
-    d = ext([(u - l * .3 - 0.35, top - 1.6), (u - l * .3 + 0.5, top - 1.6), (u - l * .3 + 0.6, top - 0.05), (u - l * .3 - 0.05, top - 0.05)], w * 0.8)
+    k = .32 * l / max(1, top - base); d = ext([(u - l * .3 - 4.6 * k - 0.3, top - 4.6), (u - l * .3 + 0.6, top - 4.6), (u - l * .3 + 0.6, top + 0.02), (u - l * .3 - 0.3, top + 0.02)], w * 0.72)   # белёная вершина
     return [(bev(o, 0.2, 1), mat), (d, 'white')]
 def notch_v(u, top, base, w=13, gap=1.6, deep=3.4, l=4):
     o = ext([(u - l / 2, base), (u + l / 2, base), (u + l / 2, top, 0.4), (u - l / 2, top, 0.4)], w); cut(o, extu([(-gap, top + 1), (0, top - deep), (gap, top + 1)], 40, u)); return bev(o, 0.25, 1)
