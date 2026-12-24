@@ -439,6 +439,16 @@ export class Effects {
     }
     for (let i = 0; i < 4; i++) F.spawn(SPRAY, pc.x + rand(-0.6, 0.6) * pc.rad, rand(pc.y0 + 0.4, pc.y1), pc.z + rand(-0.6, 0.6) * pc.rad, ux * rand(1, 5) + rand(-1.5, 1.5), rand(1.5, 5), uz * rand(1, 5) + rand(-1.5, 1.5), rand(1, 1.7), 1.2, rand(0.7, 1.2), wood ? C.wood : C.stone, 1, 11, 0.4);
   }
+  // Пыль от рухнувшего блока: плотный клуб у места удара и облако, которое медленно расползается
+  rubbleDust(x, y, z, k, wood) {
+    const F = this.fx, col = wood ? C.dust : C.stone, now = performance.now();
+    // При обвале целого дома клубов не больше семидесяти в секунду
+    if (now - (this.rdT || 0) > 1000) { this.rdT = now; this.rdN = 0; }
+    if (this.rdN++ > 70) return;
+    for (let i = 0; i < 2; i++) F.spawn(i ? WISP : PUFF, x + rand(-0.6, 0.6) * k, y + rand(-0.2, 0.5), z + rand(-0.6, 0.6) * k, rand(-1.3, 1.3), rand(0.2, 1.4), rand(-1.3, 1.3), rand(1.3, 2.3) * k, 1.9, rand(1.4, 2.6), C.dust, 0.6, -0.04, 1.5);
+    if (this.rdN % 3 === 0) F.spawn(PUFF, x + rand(-0.8, 0.8), y + 0.3, z + rand(-0.8, 0.8), rand(-0.5, 0.5), rand(0.35, 0.9), rand(-0.5, 0.5), rand(2.4, 3.8) * k, 1.1, rand(3.5, 6), C.dust, 0.34, -0.03, 0.5);
+    F.spawn(SPRAY, x, y, z, rand(-1.5, 1.5), rand(1, 3.5), rand(-1.5, 1.5), rand(0.9, 1.6) * k, 1.2, rand(0.5, 0.9), col, 0.8, 7, 0.6);
+  }
   // Пыль из-под гусениц и колёс
   dust(x, y, z, s = 1) {
     this.fx.spawn(Math.random() < 0.5 ? PUFF : WISP, x, y, z, rand(-0.5, 0.5), rand(0.4, 1.1), rand(-0.5, 0.5), rand(0.8, 1.4) * s, 2, rand(1.1, 2.1), this.G.dust, 0.3, -0.1, 0.8);

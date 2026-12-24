@@ -69,7 +69,7 @@ export const EXTRA = {
   adobe(w, st, y) {
     const W = st.w, D = st.d, h = st.h || 3.2, yaw = st.yaw || 0, y0 = y - 0.05, r = w.rand, ruin = st.ruin || 0;
     const col = st.white ? CLAY.white : r() < 0.5 ? CLAY.adobe : CLAY.adobe2;
-    const rec = { pieces: [], gone: 0, roof: null, walls: 0 }, o = { ruin, mat: 'sand', house: rec };
+    const B = w.ruin.building({ yaw }), o = { ruin, mat: 'sand', house: B };
     w.paint = st.white ? CLAY.paint : r() < 0.4 ? CLAY.paint2 : 0;
     w.wallLine(st, -W / 2, D / 2, W / 2, D / 2, y0, h, 0.5, col, { ...o, door: 0.5 });
     w.wallLine(st, -W / 2, -D / 2, W / 2, -D / 2, y0, h, 0.5, col, o);
@@ -81,11 +81,10 @@ export const EXTRA = {
     { const [jx, jz] = w.L(st, W / 2 - 0.75, -D / 2 + 0.75); jar(w, jx, y0 + 0.07, jz, 1.35, CLAY.pot); const [kx, kz] = w.L(st, W / 2 - 1.35, -D / 2 + 0.65); jar(w, kx, y0 + 0.07, kz, 0.95, CLAY.pot2);
       const [qx, qz] = w.L(st, -W / 2 + 1.0, -D / 2 + 0.7); w.sb.box(1.1, 0.5, 0.55, qx, y0 + 0.32, qz, w.C.wood, yaw, 0, 0, 0.1); w.sb.box(1.16, 0.07, 0.6, qx, y0 + 0.6, qz, w.C.woodDark, yaw); }
     for (const [cx, cz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const [x, z] = w.L(st, cx * W / 2, cz * D / 2), top = ruin ? h * (0.4 + r() * 0.5) : h;
-      w.sb.box(0.66, top, 0.66, x, y0 + top / 2, z, col, yaw, 0, 0, 0.03);
+      const [x, z] = w.L(st, cx * W / 2, cz * D / 2), top = ruin ? h * (0.4 + r() * 0.5) : h, n = max(1, round(top / 1.6));
+      for (let i = 0; i < n; i++) w.blk(B, { x, z, y0: y0 + (top * i) / n, y1: y0 + (top * (i + 1)) / n, hw: 0.33, hd: 0.33, yaw, color: col, tough: 'sand' }, () => w.sb.box(0.66, top / n, 0.66, x, y0 + (top * (i + 0.5)) / n, z, col, yaw, 0, 0, 0.03));
     }
-    rec.walls = rec.pieces.length;
-    w.beginPiece();
+    w.topPiece(B, st, W, D, ruin < 0.45 ? y0 + h : y0 + h * 0.8, 1, CLAY.adobe, () => {
     if (ruin < 0.45) {
       const top = y0 + h, slab = 0.28;
       w.solid(W + 0.3, slab, D + 0.3, st.x, top, st.z, yaw, col, 'sand', 0.02);
@@ -121,7 +120,8 @@ export const EXTRA = {
       const [bx, bz] = w.L(st, (i - 1) * W * 0.3, 0);
       w.sb.cyl(0.08, 0.09, D, 7, bx, y0 + h * 0.85, bz, w.C.woodDark, PI / 2 + r.range(-0.15, 0.15), yaw, 0, 0.1);
     }
-    rec.roof = w.endPiece({ strength: 9, x: st.x, z: st.z, rad: hypot(W, D) / 2, y0: y0 + h * 0.8, y1: y0 + h + 1, color: CLAY.adobe, house: rec, soft: true, roofPiece: true });
+    }, ruin < 0.45 ? 6 : 1.2);
+    B.roof.tough = ruin < 0.45 ? 'sand' : 'wood';
     if (st.stairs && ruin < 0.45) stairs(w, st, y0, h + 0.28, W / 2 + 0.85, -D / 2 + 1.2 + (ceil((h + 0.28) / 0.42) - 1) * 0.5, -1, 1.1, col);
     if (ruin > 0.3) for (let i = 0; i < 4; i++) { const [rx, rz] = w.L(st, r.range(-W / 2, W / 2), r.range(-D / 2, D / 2)); w.rubble(rx, rz, y0, col); }
   },
@@ -129,38 +129,40 @@ export const EXTRA = {
   // Караван-сарай: толстые стены с зубцами, двое ворот, угловые башни и галереи, по крыше которых можно ходить
   caravan(w, st, y) {
     const S = 27, h = 3.9, t = 0.8, yaw = st.yaw || 0, y0 = y - 0.08, r = w.rand, col = w.C.stone, H = S / 2;
-    const rec = { pieces: [], gone: 0, roof: null, walls: 999 };
+    const B = w.ruin.building({ yaw });
     const merlon = (wx, wz, top, wyaw) => { for (const k of [-0.42, 0.42]) w.sb.box(0.5, 0.55, t * 0.8, wx + cos(wyaw) * k, top + 0.26, wz - sin(wyaw) * k, col, wyaw, 0, 0, 0.05); };
-    const o = { mat: 'sand', house: rec, windows: false, ruin: 0.12, top: merlon };
+    const o = { mat: 'sand', house: B, windows: false, ruin: 0.12, top: merlon };
     for (const s of [-1, 1]) {
       w.wallLine(st, -H, s * H, -2.6, s * H, y0, h, t, col, o);
       w.wallLine(st, 2.6, s * H, H, s * H, y0, h, t, col, o);
       w.wallLine(st, s * H, -H + 0.4, s * H, H - 0.4, y0, h, t, col, { ...o, door: 0.42 });
       // Ворота: два столба и арка
-      for (const k of [-1, 1]) { const [x, z] = w.L(st, k * 2.45, s * H); w.solid(1.1, h + 1.2, 1.5, x, y0, z, yaw, CLAY.sandstone2, 'stone', 0.04); w.sb.box(1.3, 0.25, 1.7, x, y0 + h + 1.3, z, col, yaw); }
+      for (const k of [-1, 1]) { const [x, z] = w.L(st, k * 2.45, s * H); w.stack(B, x, z, yaw, 1.1, 1.5, y0, y0 + h + 1.2, CLAY.sandstone2, 'thick', 'stone', { cap: () => w.sb.box(1.3, 0.25, 1.7, x, y0 + h + 1.3, z, col, yaw) }); }
       const [ax, az] = w.L(st, 0, s * H);
-      w.sb.add(archGeo(3.9, h + 0.8, 1.0, 1.75, 2.1), GeoBuilder.mat(ax, y0, az, 0, yaw, 0), col, 0.03);
-      w.addBox(ax, az, y0 + 3.75, y0 + h + 0.8, 1.9, 0.5, yaw, 'stone');
+      w.blk(B, { x: ax, z: az, y0: y0 + 3.3, y1: y0 + h + 0.8, hw: 1.95, hd: 0.5, yaw, color: col, tough: 'thick' }, () => { w.sb.add(archGeo(3.9, h + 0.8, 1.0, 1.75, 2.1), GeoBuilder.mat(ax, y0, az, 0, yaw, 0), col, 0.03); w.addBox(ax, az, y0 + 3.75, y0 + h + 0.8, 1.9, 0.5, yaw, 'stone'); });
     }
     for (const [cx, cz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const [x, z] = w.L(st, cx * H, cz * H);
-      w.sb.cyl(1.75, 2.15, h + 1.4, 14, x, y0 + (h + 1.4) / 2, z, CLAY.sandstone2, 0, 0, 0, 0.03);
-      w.sb.cyl(1.95, 1.95, 0.3, 14, x, y0 + h + 1.45, z, col, 0, 0, 0, 0.03);
-      for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU; w.sb.box(0.6, 0.55, 0.4, x + sin(a) * 1.68, y0 + h + 1.85, z + cos(a) * 1.68, col, a, 0, 0, 0.05); }
-      w.addCyl(x, z, y0, y0 + h + 1.6, 2.05, 'stone');
+      const T = w.ruin.building({ yaw }), rows = w.ringTower(T, x, z, y0, y0 + h + 1.3, 2.15, 1.8, 0.75, 8, 3, CLAY.sandstone2, 'thick');
+      const cap = w.blk(T, { x, z, y0: y0 + h + 1.3, y1: y0 + h + 2.2, hw: 1.7, hd: 1.7, yaw, color: col, tough: 'stone', need: 3 }, () => {
+        w.sb.cyl(1.95, 1.95, 0.3, 14, x, y0 + h + 1.45, z, col, 0, 0, 0, 0.03);
+        for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU; w.sb.box(0.6, 0.55, 0.4, x + sin(a) * 1.68, y0 + h + 1.85, z + cos(a) * 1.68, col, a, 0, 0, 0.05); }
+        w.addCyl(x, z, y0 + h + 1.3, y0 + h + 1.6, 1.9, 'stone');
+      });
+      T.tower = [{ x, z, r: 2, rows, top: [cap] }];
     }
     // Галереи вдоль боковых стен
     const gh = 2.85, depth = 3.6, L = S - 5.5;
     for (const s of [-1, 1]) {
       const lx = s * (H - t / 2 - depth / 2), [gx, gz] = w.L(st, lx, 0);
-      w.solid(depth, 0.3, L, gx, y0 + gh, gz, yaw, CLAY.dark, 'sand', 0.03);
       const n = 6, step = L / n, px = s * (H - t / 2 - depth + 0.25);
-      for (let i = 0; i <= n; i++) { const [x, z] = w.L(st, px, -L / 2 + i * step); w.solid(0.5, gh, 0.5, x, y0, z, yaw, col, 'stone', 0.04); }
+      for (let i = 0; i < n; i++) { const [x, z] = w.L(st, lx, -L / 2 + (i + 0.5) * step); w.blk(B, { x, z, y0: y0 + gh, y1: y0 + gh + 0.3, hw: depth / 2, hd: step / 2, yaw, color: CLAY.dark, tough: 'sand', k: 1.4 }, () => w.solid(depth, 0.3, step, x, y0 + gh, z, yaw, CLAY.dark, 'sand', 0.03)); }
+      for (let i = 0; i <= n; i++) { const [x, z] = w.L(st, px, -L / 2 + i * step); w.stack(B, x, z, yaw, 0.5, 0.5, y0, y0 + gh, col, 'stone', 'stone'); }
       for (let i = 0; i < n; i++) {
         const [x, z] = w.L(st, px, -L / 2 + (i + 0.5) * step);
-        w.sb.add(archGeo(step - 0.4, gh, 0.42, step / 2 - 0.42, gh - step / 2 - 0.02), GeoBuilder.mat(x, y0, z, 0, yaw + PI / 2, 0), i % 2 ? col : CLAY.sandstone2, 0.03);
+        w.blk(B, { x, z, y0: y0 + gh - 1.2, y1: y0 + gh, hw: step / 2, hd: 0.21, yaw: yaw + PI / 2, color: col, tough: 'stone', void: true }, () => w.sb.add(archGeo(step - 0.4, gh, 0.42, step / 2 - 0.42, gh - step / 2 - 0.02), GeoBuilder.mat(x, y0, z, 0, yaw + PI / 2, 0), i % 2 ? col : CLAY.sandstone2, 0.03));
       }
-      for (const k of [-1, 0, 1]) { const [x, z] = w.L(st, lx + s * 0.2, k * step * 2); w.solid(depth - 0.7, gh, 0.35, x, y0, z, yaw, CLAY.adobe, 'sand', 0.04); }
+      for (const k of [-1, 0, 1]) { const [x, z] = w.L(st, lx + s * 0.2, k * step * 2); w.stack(B, x, z, yaw, depth - 0.7, 0.35, y0, y0 + gh, CLAY.adobe, 'sand', 'sand'); }
       // Лестница на галерею у ворот
       stairs(w, st, y0, gh + 0.3, s * (H - t / 2 - 1.0), s * (L / 2 + (ceil((gh + 0.3) / 0.42)) * 0.5 - 0.25), -s, 1.2, CLAY.sandstone2);
     }
@@ -183,25 +185,25 @@ export const EXTRA = {
     const W = 13, D = 21, yaw = st.yaw || 0, r = w.rand, col = CLAY.sandstone, y0 = y - 0.4;
     w.solid(W + 2.2, 0.72, D + 2.2, st.x, y0, st.z, yaw, CLAY.sandstone2, 'stone', 0.02).floor = true;
     w.solid(W + 0.9, 1.05, D + 0.9, st.x, y0, st.z, yaw, col, 'stone', 0.02).floor = true;
-    const top = y0 + 1.05, H = 5.4, full = new Map();
+    const top = y0 + 1.05, H = 5.4, full = new Map(), B = w.ruin.building({ yaw });
     const nx = 4, nz = 6, sx = (W - 1.2) / (nx - 1), sz = (D - 1.2) / (nz - 1);
     const column = (i, j) => {
       const lx = -W / 2 + 0.6 + i * sx, lz = -D / 2 + 0.6 + j * sz, [x, z] = w.L(st, lx, lz), q = r();
       const h = q < 0.4 ? H : q < 0.82 ? r.range(1.0, 3.9) : 0.35;
       w.sb.box(1.15, 0.28, 1.15, x, top + 0.14, z, col, yaw, 0, 0, 0.05);
       let yy = top + 0.28;
+      const drums = [];
       // Барабаны чуть сдвинуты друг относительно друга
       for (let k = 0; yy < top + h - 0.05; k++) {
-        const dh = min(1.05, top + h - yy), k0 = (yy - top) / H, rad = 0.5 - k0 * 0.08;
-        w.sb.cyl(rad - 0.015, rad, dh - 0.02, 14, x + r.range(-0.015, 0.015), yy + dh / 2, z + r.range(-0.015, 0.015), k % 2 ? col : CLAY.sandstone2, 0, r() * 3, 0, 0.04);
+        const dh = min(1.05, top + h - yy), k0 = (yy - top) / H, rad = 0.5 - k0 * 0.08, last = h === H && yy + dh >= top + h - 0.05, lo = yy;
+        drums.push(w.blk(B, { x, z, y0: lo, y1: lo + dh, hw: 0.45, hd: 0.45, yaw, color: k % 2 ? col : CLAY.sandstone2, tough: 'thick', base: k === 0, alone: true }, () => {
+          w.sb.cyl(rad - 0.015, rad, dh - 0.02, 14, x + r.range(-0.015, 0.015), lo + dh / 2, z + r.range(-0.015, 0.015), k % 2 ? col : CLAY.sandstone2, 0, r() * 3, 0, 0.04);
+          if (last) { w.sb.cyl(0.74, 0.44, 0.45, 14, x, top + H + 0.2, z, col); w.sb.box(1.25, 0.22, 1.25, x, top + H + 0.53, z, CLAY.sandstone2, yaw); }
+        }));
         yy += dh;
       }
-      w.addCyl(x, z, top, top + h, 0.5, 'stone');
-      if (h === H) {
-        w.sb.cyl(0.74, 0.44, 0.45, 14, x, top + H + 0.2, z, col);
-        w.sb.box(1.25, 0.22, 1.25, x, top + H + 0.53, z, CLAY.sandstone2, yaw);
-        full.set(i + '_' + j, [x, z]);
-      }
+      if (h === H) { full.set(i + '_' + j, [x, z]); drums[drums.length - 1].y1 = top + H + 0.64; }
+      if (drums.length) w.joinCol(w.addCyl(x, z, top, top + h, 0.5, 'stone'), drums);
     };
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) if (i === 0 || i === nx - 1 || j === 0 || j === nz - 1) column(i, j);
     for (const [k, a] of full) {
@@ -210,7 +212,8 @@ export const EXTRA = {
         const b = full.get((i + di) + '_' + (j + dj));
         if (!b || (di && j > 0 && j < nz - 1)) continue;
         const L = hypot(b[0] - a[0], b[1] - a[1]);
-        w.solid(di ? L + 0.9 : 0.95, 0.75, di ? 0.95 : L + 0.9, (a[0] + b[0]) / 2, top + H + 0.64, (a[1] + b[1]) / 2, yaw, col, 'stone', 0.04);
+        const bx = (a[0] + b[0]) / 2, bz = (a[1] + b[1]) / 2, bw = di ? L + 0.9 : 0.95, bd = di ? 0.95 : L + 0.9;
+        w.blk(B, { x: bx, z: bz, y0: top + H + 0.64, y1: top + H + 1.39, hw: bw / 2, hd: bd / 2, yaw, color: col, tough: 'thick', need: 2, alone: true }, () => w.solid(bw, 0.75, bd, bx, top + H + 0.64, bz, yaw, col, 'stone', 0.04));
       }
     }
     // Стены святилища внутри
@@ -234,19 +237,25 @@ export const EXTRA = {
   // Сторожевая башня с наружной лестницей на площадку
   watch(w, st, y) {
     const yaw = st.yaw || 0, y0 = y - 0.1, h = 6.4, a = 1.9, col = CLAY.adobe;
-    w.solid(a * 2, h, a * 2, st.x, y0, st.z, yaw, col, 'sand', 0.03);
+    const B = w.ruin.building({ yaw });
+    const crown = () => {
     for (let k = 0; k < 4; k++) { const e = (k * PI) / 2, [x, z] = w.L(st, sin(e) * (a + 0.02), cos(e) * (a + 0.02)); w.sb.box(0.5, 0.9, 0.08, x, y0 + 4.2, z, 0x2e2924, yaw + e); w.sb.box(3.4, 0.16, 0.12, x, y0 + 3.2, z, w.C.woodDark, yaw + e); }
+    parapet();
+    };
     // Два марша лестницы вокруг угла
     const n = 15, rise = h / n;
     for (let i = 0; i < n; i++) {
       const first = i < 8, lx = first ? a + 0.6 : a + 0.6 - (i - 7) * 0.62, lz = first ? a + 0.4 - i * 0.62 : -a - 0.6 + 0.05;
       const [x, z] = w.L(st, lx, lz), top = (i + 1) * rise;
-      w.solid(first ? 1.2 : 0.64, top + 0.5, first ? 0.64 : 1.2, x, y0 - 0.5, z, yaw, i % 2 ? CLAY.adobe2 : col, 'sand', 0.03);
+      w.blk(B, { x, z, y0: y0 - 0.5, y1: y0 + top, hw: first ? 0.6 : 0.32, hd: first ? 0.32 : 0.6, yaw, color: col, tough: 'sand', base: true, void: true }, () => w.solid(first ? 1.2 : 0.64, top + 0.5, first ? 0.64 : 1.2, x, y0 - 0.5, z, yaw, i % 2 ? CLAY.adobe2 : col, 'sand', 0.03));
     }
+    function parapet() {
     const top = y0 + h;
     for (const [lx, lz, lw, ld] of [[0, a - 0.15, a * 2, 0.3], [-a + 0.15, 0, 0.3, a * 2 - 0.6], [a - 0.15, 0, 0.3, a * 2 - 0.6], [1.15, -a + 0.15, 1.5, 0.3]]) { const [x, z] = w.L(st, lx, lz); w.solid(lw, 0.95, ld, x, top, z, yaw, col, 'sand', 0.04); }
     for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const [x, z] = w.L(st, lx * (a - 0.15), lz * (a - 0.15)); w.sb.box(0.16, 2.3, 0.16, x, top + 1.15, z, w.C.woodDark, yaw); }
     w.sb.add(sagCloth(a * 2 + 1, a * 2 + 1, 0.3), GeoBuilder.mat(st.x, top + 2.35, st.z, 0, yaw, 0), CLAY.cloth[1], 0.03);
+    }
+    w.quads(B, st.x, st.z, yaw, a * 2, y0, y0 + h, col, 'sand', 4, { h: 2.4, draw: crown });
   },
 
   // Навес торговца: четыре жерди, полосатая ткань и прилавок с кувшинами
@@ -305,7 +314,9 @@ export const EXTRA = {
   // Водокачка у путей: бак на деревянных ногах с поворотным рукавом
   waterTower(w, st, y) {
     const yaw = st.yaw || 0, C = w.C;
-    for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const [x, z] = w.L(st, lx * 1.25, lz * 1.25); w.solid(0.3, 4.4, 0.3, x, y - 0.1, z, yaw, C.woodDark, 'wood'); }
+    const B = w.ruin.building({ yaw, arch: 1 }), rows = [[], []];
+    for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const [x, z] = w.L(st, lx * 1.25, lz * 1.25); w.stack(B, x, z, yaw, 0.3, 0.3, y - 0.1, y + 4.3, C.woodDark, 'wood', 'wood', { rows: 2, base: true }).forEach((p, i) => { p.alone = true; rows[i].push(p); }); }
+    const tank = w.blk(B, { x: st.x, z: st.z, y0: y + 4.3, y1: y + 7.4, hw: 1.8, hd: 1.8, yaw, color: C.wood, tough: 'wood', k: 4, need: 3 }, () => {
     for (const k of [0, 1, 2, 3]) { const e = (k * PI) / 2, [x, z] = w.L(st, sin(e) * 1.25, cos(e) * 1.25); for (const q of [-1, 1]) w.sb.box(3.6, 0.12, 0.1, x, y + 2.2, z, C.wood, yaw + e, 0, q * 0.9, 0.08); }
     w.sb.box(3.6, 0.2, 3.6, st.x, y + 4.4, st.z, C.wood, yaw);
     w.sb.cyl(1.75, 1.7, 2.3, 18, st.x, y + 5.65, st.z, C.wood, 0, 0, 0, 0.03);
@@ -314,6 +325,8 @@ export const EXTRA = {
     w.addCyl(st.x, st.z, y + 4.4, y + 7.4, 1.75, 'wood');
     const [px, pz] = w.L(st, 0, 2.6); w.sb.cyl(0.1, 0.1, 2.0, 8, px, y + 4.3, pz, CLAY.iron, PI / 2 - 0.25, yaw);
     const [qx, qz] = w.L(st, 0, 3.6); w.sb.cyl(0.13, 0.1, 0.8, 8, qx, y + 3.75, qz, CLAY.iron2);
+    });
+    B.tower = [{ x: st.x, z: st.z, r: 1.4, rows, top: [tank] }];
   },
   platform(w, st, y) {
     const yaw = st.yaw || 0;

@@ -646,7 +646,9 @@ export class Tank {
     const rel = angleDiff(this.yaw, this.turretYaw), kick = this.cfg.static ? 0.55 : 2.2 / this.cfg.mass;
     this.pitchV += Math.cos(rel) * kick; this.rollV -= Math.sin(rel) * kick;
     const m = this.muzzle(_v.clone()), sh = this.cfg.shell;
-    const d = this.aimedDir(_d, m, sh.speed || 150);
+    const d = this.aimedDir(_d, m, sh.speed || 150), by = this.driver;
+    // У бота наводчик не снайпер: снаряд ложится рядом с целью
+    if (by && by.bot && !sh.flak) g.combat.spreadDir(d, 2.1 * g.diff.spreadMul * DEG, d);
     g.combat.spawnShell(this, m, d);
     g.effects.muzzle(m.x, m.y, m.z, d.x, d.y, d.z, true);
     for (let i = 0; i < 4; i++) g.effects.smokePuff(m.x + d.x * i * 0.6, m.y, m.z + d.z * i * 0.6, 0.8);
@@ -662,7 +664,7 @@ export class Tank {
     m.y -= 0.02;
     // Пулемёт на станке бьёт кучно; длинная очередь понемногу разбрасывает. Боты стреляют хуже игрока
     this.heat = Math.min(1, (g.time - (this.mgAt ?? -9) < 0.35 ? this.heat || 0 : 0) + 0.035); this.mgAt = g.time;
-    g.combat.spreadDir(d, (by && by.isPlayer && !by.bot ? 0.22 + this.heat * 0.4 : 1.7 * g.diff.spreadMul) * DEG, d);
+    g.combat.spreadDir(d, (by && by.isPlayer && !by.bot ? 0.22 + this.heat * 0.4 : 2.1 * g.diff.spreadMul) * DEG, d);
     g.combat.mgShot(this.driver, this, m, d, mg.dmg, 170);
     g.audio.shot('mg', m.x, m.y, m.z, this.driver && this.driver.isPlayer);
   }

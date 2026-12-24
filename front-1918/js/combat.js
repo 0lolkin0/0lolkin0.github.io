@@ -77,7 +77,7 @@ export class Combat {
   trace(shooter, team, ox, oy, oz, dx, dy, dz, range) {
     const g = this.g;
     let best = g.world.raycast(ox, oy, oz, dx, dy, dz, range, _hit);
-    const res = { t: best, target: null, head: false, world: best < Infinity, nx: _hit.nx, ny: _hit.ny, nz: _hit.nz, mat: _hit.mat };
+    const res = { t: best, target: null, head: false, world: best < Infinity, nx: _hit.nx, ny: _hit.ny, nz: _hit.nz, mat: _hit.mat, col: best < Infinity ? _hit.col : null };
     for (const s of g.soldiers) {
       if (s.team === team || s.state === 'dead' || s.inside || s === shooter) continue;
       const cx = s.pos.x - ox, cy = s.pos.y + 0.9 - oy, cz = s.pos.z - oz;
@@ -138,7 +138,8 @@ export class Combat {
       } else if (res.world) {
         g.effects.impact(hx, hy, hz, res.nx, res.ny, res.nz, res.mat);
         // Тяжёлая пуля противотанкового ружья выбивает куски из стен и заборов
-        if (w.vehicleDmg) g.world.blast(hx, hy, hz, 0.9, 1, false);
+        if (w.vehicleDmg) { g.world.blast(hx, hy, hz, 0.9, 1, false); g.world.chip(res.col, hy, 60, s); }
+        else if (w.pellets ? i === 0 : w.heavy || w.dmg[0] > 60) g.world.chip(res.col, hy, w.pellets ? 9 : 5, s);
       }
       if (n > 1 ? i % 3 === 0 : s.shotN % w.tracerEvery === 0) g.effects.tracers.add(_m.x, _m.y, _m.z, hx, hy, hz, w.sniper ? 600 : 430);
     }
@@ -205,7 +206,7 @@ export class Combat {
         this.fires.push({ x: hx, y: hy + 0.1, z: hz, t: 4, tick: 0, owner: s, team: s.team });
         if (this.fires.length > 26) this.fires.shift();
       }
-      if (s.shotN % 12 === 0) W.blast(hx, hy, hz, 0.9, 1, false);
+      if (s.shotN % 12 === 0) { W.blast(hx, hy, hz, 0.9, 1, false); if (_hit.mat === 'wood') W.chip(_hit.col, hy, 14, s); }
     }
     if (s.isPlayer) { s.recoilP += w.recoil * DEG * rand(-1, 1); g.shake(0.03); }
     if (s.bot) s.bot.onFired();
@@ -253,7 +254,7 @@ export class Combat {
         this.damage(res.target, dmg * (res.head ? 1.5 : 1) * k, shooter, vehicle ? (vehicle.wname === 'tank' ? 'tmg' : vehicle.wname || vehicle.kind) : 'mg', res.head, d.x, d.z, false);
         g.effects.blood(hx, hy, hz, -d.x, -d.y, -d.z);
       }
-    } else if (res.world) g.effects.impact(hx, hy, hz, res.nx, res.ny, res.nz, res.mat);
+    } else if (res.world) { g.effects.impact(hx, hy, hz, res.nx, res.ny, res.nz, res.mat); g.world.chip(res.col, hy, 3.2, shooter); }
     vehicle.mgN = (vehicle.mgN || 0) + 1;
     if (vehicle.mgN % 2 === 0) g.effects.tracers.add(o.x, o.y, o.z, hx, hy, hz, 400, 0.04, 8, 1, 0.75, 0.4);
     g.effects.muzzle(o.x, o.y, o.z, d.x, d.y, d.z, false);
@@ -600,7 +601,7 @@ export class Combat {
       }
     }
     // Разрушения: укрытия и стены, деревья, воронка (после урона — укрытие успевает защитить)
-    g.world.blast(x, y, z, radius, wid === 'frag' ? 1 : wid === 'at' || dmg >= 100 ? 3 : 2, true, owner && owner.isPlayer ? 0 : 0.5);
+    g.world.blast(x, y, z, radius, wid === 'frag' ? 1 : wid === 'at' || dmg >= 100 ? 3 : 2, true, owner && owner.isPlayer ? 0 : 0.5, dmg, owner);
     const p = g.player, cam = g.camera.position;
     const dc = Math.hypot(cam.x - x, cam.y - y, cam.z - z);
     if (dc < 40) g.shake(Math.min(1, (1 - dc / 40) * radius / 5));

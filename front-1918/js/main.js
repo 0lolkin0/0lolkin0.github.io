@@ -354,6 +354,16 @@ class Game {
       this.audio.crash(pc.x, pc.y0, pc.z, pc.strength >= 3 || !!pc.roofPiece);
       if (pc.explosive) this.booms.push({ x: pc.x, y: pc.y0 + 0.4, z: pc.z, t: 0.25 + Math.random() * 0.3 });
     };
+    // Обрушения: пыль и гул, под завалом гибнут, дождь и снег узнают, что крыши больше нет
+    this.world.fx = this.effects; this.world.sfx = this.audio;
+    this.world.onRoof = (x, z, r) => { if (this.effects.weather) this.effects.weather.touch(x, z, r); };
+    this.world.onCrush = (x, y, z, r, dmg, by) => {
+      const c = this.camera.position, d = Math.hypot(c.x - x, c.y - y, c.z - z);
+      if (d < 45 && dmg > 50) this.shake(Math.min(0.55, (1 - d / 45) * dmg / 160));
+      if (!this.running) return;
+      for (const s of this.soldiers) if (s.state !== 'dead' && !s.inside && (s.pos.x - x) ** 2 + (s.pos.z - z) ** 2 < r * r && s.pos.y < y + 2.2 && s.pos.y > y - 1.5) this.combat.damage(s, dmg, by && by.team !== s.team ? by : null, 'rubble', false, s.pos.x - x, s.pos.z - z, true);
+      for (const v of this.tanks) if (v.alive && dmg > 90 && (v.pos.x - x) ** 2 + (v.pos.z - z) ** 2 < (r + 1) ** 2) v.damage(dmg * 0.35, by && by.team !== v.team ? by : null);
+    };
     this.world.onTreeFall = (t, landed) => {
       this.audio.treeFall(t.x, t.y, t.z, landed);
       if (!landed) return;

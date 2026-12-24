@@ -6,6 +6,7 @@ import { limb, lathe } from './models.js';
 import { LodField, splitGeometry, partGeometry } from './lod.js';
 import { rimHeight, Horizon } from './horizon.js';
 import { CLAY, EXTRA, EXTRA_FP, EXTRA_TREES, railLine, buildRails } from './desert.js';
+import { Ruin, TOUGH } from './ruin.js';
 
 const _dry = new THREE.Color(0x9a9263), _fq = new THREE.Quaternion(), _fa = new THREE.Vector3(), _fm = new THREE.Matrix4(), _fp = new THREE.Vector3();
 export const HALF = 150, SIZE = 300, PLAY = 141;
@@ -114,6 +115,7 @@ export class World {
     this.bagCol = def.theme === 'winter' ? 0xa79f8a : this.desert ? 0xb0a07c : 0x8d8369;
     this.rails = [];
     this.sb = new MultiBuilder(this.kindMap());
+    this.ruin = new Ruin(this);
 
     this.genTerrain();
     this.buildStructures();
@@ -127,6 +129,7 @@ export class World {
     this.buildForestProps();
     this.buildCampfires();
     this.buildMeshes();
+    this.ruin.link();
     this.buildNav();
     this.buildMinimap();
   }
@@ -511,7 +514,7 @@ export class World {
           const t = this.rayCollider(c, ox, oy, oz, dx, dy, dz, best, tmp);
           if (t >= 0 && t < best) {
             best = t; hit = true;
-            if (out) { out.nx = tmp.nx; out.ny = tmp.ny; out.nz = tmp.nz; out.mat = c.mat; out.terrain = false; }
+            if (out) { out.nx = tmp.nx; out.ny = tmp.ny; out.nz = tmp.nz; out.mat = c.mat; out.terrain = false; out.col = c; }
           }
         }
       } else if ((gx < 0 && sx < 0) || (gz < 0 && sz < 0) || (gx >= GN && sx > 0) || (gz >= GN && sz > 0)) break;
@@ -525,7 +528,7 @@ export class World {
       if (out) {
         const n = this._n || (this._n = new THREE.Vector3());
         this.normalAt(ox + dx * tt, oz + dz * tt, n);
-        out.nx = n.x; out.ny = n.y; out.nz = n.z; out.mat = 'dirt'; out.terrain = true;
+        out.nx = n.x; out.ny = n.y; out.nz = n.z; out.mat = 'dirt'; out.terrain = true; out.col = null;
       }
     }
     return hit ? best : Infinity;
@@ -570,7 +573,7 @@ export class World {
   // Разрушаемый кусок: вся геометрия и коллайдеры, построенные между beginPiece и endPiece
   beginPiece() {
     const snap = {};
-    for (const k in this.sb.b) snap[k] = this.sb.b[k].pos.length;
+    for (const k in this.sb.b) snap[k] = [this.sb.b[k].pos.length, this.sb.b[k].idx.length];
     this._pc = { snap, col0: this.colliders.length };
   }
   // o: strength (1 — дерево, 2 — мешки и низкие стены, 3 — стены домов), x, z, rad, y0, y1, color, house, soft, explosive
@@ -579,11 +582,11 @@ export class World {
     this._pc = null;
     const ranges = [];
     for (const k in this.sb.b) {
-      const a = pc.snap[k] || 0, e = this.sb.b[k].pos.length;
-      if (e > a) ranges.push({ kind: k, a, e });
+      const [a, i0] = pc.snap[k] || [0, 0], e = this.sb.b[k].pos.length;
+      if (e > a) ranges.push({ kind: k, a, e, i0, i1: this.sb.b[k].idx.length });
     }
     const cols = this.colliders.slice(pc.col0);
-    if (!ranges.length || (!cols.length && !o.soft)) return null;
+    if (!ranges.length || (!cols.length && !o.soft && !o.block)) return null;
     const piece = { ranges, cols, dead: false, ...o };
     for (const c of cols) c.piece = piece;
     this.pieces.push(piece);
@@ -591,6 +594,33 @@ export class World {
     this.pieceCells[j * GN + i].push(piece);
     if (o.house) o.house.pieces.push(piece);
     return piece;
+  }
+  // Блок постройки: draw рисует геометрию и ставит столкновения. o: x, z, y0, y1, hw, hd (полуразмеры), yaw, color, tough — из чего.
+  // void — рама или дверь: сама ничего не держит; need — на скольких блоках должна лежать; k — запас прочности
+  blk(B, o, draw) {
+    this.beginPiece();
+    draw();
+    const hp = TOUGH[o.tough] * (o.k || 1);
+    return this.endPiece({ block: true, house: B, strength: o.tough === 'wood' ? 2 : 3, yaw: 0, rad: Math.hypot(o.hw, o.hd), hp, max: hp, ...o });
+  }
+  // Столб кладки, поделённый на блоки метра по полтора. Столкновение одно на весь столб, пока он цел. cap рисует верх последнего блока
+  stack(B, x, z, yaw, w, d, y0, y1, color, tough, mat, o = {}) {
+    const n = o.rows || Math.max(1, Math.round((y1 - y0) / 1.55)), h = (y1 - y0) / n, rows = [];
+    for (let i = 0; i < n; i++) rows.push(this.blk(B, { x, z, y0: y0 + h * i, y1: y0 + h * (i + 1), hw: w / 2, hd: d / 2, yaw, color, tough, k: o.k, base: o.base && i === 0 }, () => {
+      this.sb.box(w, h, d, x, y0 + h * (i + 0.5), z, color, yaw, 0, 0, 0.03);
+      if (o.cap && i === n - 1) o.cap();
+    }));
+    this.joinCol(this.addBox(x, z, y0, y1, w / 2, d / 2, yaw, mat), rows);
+    return rows;
+  }
+  joinCol(col, rows) { col.rows = rows; for (const p of rows) p.stack = col; return col; }
+  // Башня из четвертей: в каждом поясе четыре блока. Выбили две — всё, что выше, валится в ту сторону
+  quads(B, x, z, yaw, size, y0, y1, color, tough, n, top = null) {
+    const c = Math.cos(yaw), si = Math.sin(yaw), q = size / 4, rows = Array.from({ length: n }, () => []);
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) this.stack(B, x + c * a * q + si * b * q, z - si * a * q + c * b * q, yaw, size / 2, size / 2, y0, y1, color, tough, 'stone', { rows: n, base: true }).forEach((p, i) => rows[i].push(p));
+    const cap = top && this.blk(B, { x, z, y0: y1, y1: y1 + (top.h || 2), hw: size / 2, hd: size / 2, yaw, color: top.color || color, tough: top.tough || tough, need: 2 }, top.draw);
+    (B.tower ||= []).push({ x, z, r: size / 2, rows, top: cap ? [cap] : [] });
+    return cap;
   }
   forPieces(x, z, r, fn) {
     const R = r + 5;
@@ -604,6 +634,13 @@ export class World {
   // Кусок исчезает: его вершины стягиваются в точку под землёй, коллайдеры выключаются, проход открывается
   destroyPiece(pc, fx, fz) {
     if (pc.dead) return;
+    if (pc.block) { this.ruin.knock(pc, fx ?? pc.x, (pc.y0 + pc.y1) / 2, fz ?? pc.z); if (pc.house) this.ruin.check(pc.house); return; }
+    this.hidePiece(pc);
+    if (pc.cols.length) this.navUpdate(pc.x - pc.rad - 3, pc.z - pc.rad - 3, pc.x + pc.rad + 3, pc.z + pc.rad + 3);
+    if (this.onDestroy) this.onDestroy(pc, fx, fz);
+  }
+  // Вершины куска стягиваются в точку под землёй, столкновения выключаются
+  hidePiece(pc) {
     pc.dead = true;
     for (const rg of pc.ranges) {
       const m = this.kindMesh[rg.kind];
@@ -614,22 +651,16 @@ export class World {
       attr.needsUpdate = true;
     }
     for (const c of pc.cols) c.dead = true;
-    if (pc.cols.length) this.navUpdate(pc.x - pc.rad - 3, pc.z - pc.rad - 3, pc.x + pc.rad + 3, pc.z + pc.rad + 3);
-    if (this.onDestroy) this.onDestroy(pc, fx, fz);
-    // Дом: когда выбита треть стен — рушится крыша
-    const h = pc.house;
-    if (h && pc !== h.roof) {
-      h.gone++;
-      if (h.roof && !h.roof.dead && h.gone >= h.walls * 0.34) this.destroyPiece(h.roof, fx, fz);
-    }
   }
   // Взрыв: ломает укрытия и стены (по силе), валит деревья, оставляет воронку.
   // power: 1 — граната (дерево), 2 — средний (мешки, низкие стены), 3 — снаряд или бомба (стены домов)
   // keep — шанс, что прочный кусок или дерево устоит (взрывы ботов крушат не всё подряд, иначе к концу боя не остаётся укрытий)
-  blast(x, y, z, radius, power, crater = true, keep = 0) {
+  // dmg — урон взрыва: им же измеряется, что станет со стенами домов (их блоки — в ruin.js)
+  blast(x, y, z, radius, power, crater = true, keep = 0, dmg = 0, by = null) {
     const list = [];
+    if (dmg) this.ruin.blast(x, y, z, Math.max(1.2, radius * (power >= 3 ? 0.72 : 0.5)), dmg * (power >= 3 ? 2.3 : power === 2 ? 1.5 : 0.62) * (keep ? 0.22 : 1), by);
     this.forPieces(x, z, radius, (pc) => {
-      if (pc.strength > power) return;
+      if (pc.block || pc.strength > power) return;
       if (keep && pc.strength >= 2 && Math.random() < keep) return;
       const reach = radius * (pc.strength >= 3 ? 0.42 : pc.strength === 2 ? 0.55 : 0.7);
       if (Math.hypot(pc.x - x, pc.z - z) - pc.rad > reach) return;
@@ -653,12 +684,26 @@ export class World {
       const tp = col.tree.type, need = tp === 'oak' || tp === 'willow' ? 3 : tp === 'sapling' || tp === 'cactus' ? 1 : 2;
       if (mass >= need) this.fellTree(col.tree, dx, dz);
     }
+    else if (col.rows) { for (const p of col.rows.slice(0, 2)) if (p.strength <= mass) this.ramBlock(p, dx, dz); }
+    else if (col.piece && col.piece.block) { if (col.piece.strength <= mass) this.ramBlock(col.piece, dx, dz); }
     else if (col.piece && col.piece.strength <= mass) this.destroyPiece(col.piece, col.x - dx, col.z - dz);
+  }
+  // Танк таранит стену: выбивает нижние блоки, верх рушится следом
+  ramBlock(p, dx, dz) {
+    if (p.dead) return;
+    this.ruin.knock(p, p.x - dx * 2, p.y0 + 0.6, p.z - dz * 2);
+    if (p.house) this.ruin.check(p.house);
+  }
+  // Пуля крупного калибра или осколок выбивает крошку: точка попадания, урон блоку
+  chip(col, y, dmg, by) {
+    const p = col && (col.rows ? col.rows.find((q) => !q.dead && y >= q.y0 - 0.05 && y <= q.y1 + 0.05) : col.piece);
+    if (!p || !p.block || p.dead) return;
+    if (this.ruin.hurt(p, dmg, p.x, y, p.z, by) && p.house) this.ruin.check(p.house, by);
   }
   // Заборы и прочее без коллайдеров ломаются, когда по ним проезжают
   crushAround(x, z, r) {
     let hit = null;
-    this.forPieces(x, z, r, (pc) => { if (pc.soft && Math.hypot(pc.x - x, pc.z - z) < r + pc.rad) (hit ||= []).push(pc); });
+    this.forPieces(x, z, r, (pc) => { if (pc.soft && !pc.block && Math.hypot(pc.x - x, pc.z - z) < r + pc.rad) (hit ||= []).push(pc); });
     if (hit) for (const pc of hit) this.destroyPiece(pc, x, z);
   }
   // Воронка: продавливает рельеф, выворачивает землю, выжигает траву. Рядом с постройками остаётся только копоть
@@ -731,9 +776,11 @@ export class World {
     const c = Math.cos(st.yaw || 0), s = Math.sin(st.yaw || 0);
     return [st.x + lx * c + lz * s, st.z - lx * s + lz * c];
   }
-  // Стена из кусков между локальными точками a и b, с проёмами и разрушениями
+  // Стена между локальными точками a и b: столбы блоков шириной метра полтора-два, с проёмами. Каждый блок можно выбить
   wallLine(st, ax, az, bx, bz, y0, h, t, color, opt = {}) {
-    const r = this.rand;
+    const r = this.rand, wood = opt.mat === 'wood';
+    const B = opt.house || (st.B ||= this.ruin.building({ yaw: st.yaw || 0, arch: wood ? 1 : 2 }));
+    const tough = opt.tough || (wood ? 'wood' : opt.mat === 'sand' ? 'sand' : color === this.C.brick ? 'brick' : t > 0.6 ? 'thick' : 'stone');
     const len = Math.hypot(bx - ax, bz - az);
     const n = Math.max(1, Math.round(len / 1.7));
     const seg = len / n;
@@ -743,47 +790,39 @@ export class World {
     for (let k = 0; k < n; k++) {
       const mx = ax + ux * seg * (k + 0.5), mz = az + uz * seg * (k + 0.5);
       const [wx, wz] = this.L(st, mx, mz);
+      const col = (lo, hi, cap) => this.stack(B, wx, wz, wyaw, seg, t, lo, hi, color, tough, opt.mat || 'stone', { cap });
       const isDoor = opt.door !== undefined && k === Math.floor(opt.door * n);
-      // Каждый кусок стены дома можно выбить снарядом (деревянные — и чем полегче)
-      const rec = opt.house;
-      let top = h, bottom = y0;
-      if (rec) this.beginPiece();
-      body: {
       if (isDoor) {
-        if (ruin < 0.5 && h > 2.6) this.solid(seg, h - 2.3, t, wx, y0 + 2.3, wz, wyaw, color, opt.mat);
-        bottom = y0 + 2.3;
-        break body;
+        if (ruin < 0.5 && h > 2.6) col(y0 + 2.3, y0 + h);
+        continue;
       }
       if (ruin && r() < ruin * 0.3) {
         if (r() < 0.5) this.rubble(wx, wz, y0, color);
-        break body;
+        continue;
       }
       let sh = h * (ruin ? 1 - r() * ruin * 0.75 : 1);
       sh = Math.max(0.6, sh);
       const win = opt.windows !== false && sh > 2.7 && k % 2 === 1 && k !== 0 && k !== n - 1 && r() < 0.75;
-      if (win) {
-        this.solid(seg, 1.05, t, wx, y0, wz, wyaw, color, opt.mat);
-        this.solid(seg, sh - 2.0, t, wx, y0 + 2.0, wz, wyaw, color, opt.mat);
-        this.frame(wx, wz, wyaw, y0 + 1.05, y0 + 2.0, seg * 0.8, t, r() < 0.5);
-      } else this.solid(seg, sh, t, wx, y0, wz, wyaw, color, opt.mat);
-      // Рваный верх разрушенной стены
-      if (ruin && sh < h * 0.97) {
+      // Рваный верх разрушенной стены и зубцы — часть верхнего блока
+      const teeth = [];
+      if (ruin && sh < h * 0.97) for (let q = 0; q < 2; q++) teeth.push([(r() - 0.5) * seg * 0.6, seg * (0.25 + r() * 0.3), 0.2 + r() * 0.6, (r() - 0.5) * 0.3]);
+      const cap = () => {
         const c = Math.cos(wyaw), si = Math.sin(wyaw);
-        for (let q = 0; q < 2; q++) {
-          const off = (r() - 0.5) * seg * 0.6, bw = seg * (0.25 + r() * 0.3), bh = 0.2 + r() * 0.6;
-          this.sb.box(bw, bh, t * 0.96, wx + c * off, y0 + sh + bh / 2 - 0.05, wz - si * off, color, wyaw, 0, (r() - 0.5) * 0.3, 0.1);
-        }
-      }
-      top = sh;
-      }
-      if (opt.top && !isDoor && top === h) opt.top(wx, wz, y0 + h, wyaw);
-      if (rec) this.endPiece({ strength: opt.mat === 'wood' ? 2 : 3, x: wx, z: wz, rad: seg / 2 + 0.15, y0: bottom, y1: y0 + top, color, house: rec });
+        for (const [off, bw, bh, tilt] of teeth) this.sb.box(bw, bh, t * 0.96, wx + c * off, y0 + sh + bh / 2 - 0.05, wz - si * off, color, wyaw, 0, tilt, 0.1);
+        if (opt.top && sh === h) opt.top(wx, wz, y0 + h, wyaw);
+      };
+      if (win) {
+        col(y0, y0 + 1.05);
+        col(y0 + 2.0, y0 + sh, cap);
+        const open = r() < 0.5;
+        this.blk(B, { x: wx, z: wz, y0: y0 + 1.05, y1: y0 + 2.0, hw: seg * 0.45, hd: t / 2, yaw: wyaw, color: this.C.woodDark, tough: 'wood', k: 0.5, void: true }, () => this.frame(wx, wz, wyaw, y0 + 1.05, y0 + 2.0, seg * 0.8, t, open));
+      } else col(y0, y0 + sh, cap);
     }
     // Дверная коробка
     if (opt.door !== undefined && (opt.ruin || 0) < 0.6) {
       const k = Math.floor(opt.door * n);
       const [dx, dz] = this.L(st, ax + ux * seg * (k + 0.5), az + uz * seg * (k + 0.5));
-      this.frame(dx, dz, wyaw, y0, y0 + 2.25, seg * 0.86, t, false, true);
+      this.blk(B, { x: dx, z: dz, y0, y1: y0 + 2.25, hw: seg * 0.45, hd: t / 2, yaw: wyaw, color: this.C.woodDark, tough: 'wood', k: 0.7, void: true }, () => this.frame(dx, dz, wyaw, y0, y0 + 2.25, seg * 0.86, t, false, true));
     }
   }
   // Деревянная рама проёма: перекладины, стойки и иногда створка ставни
@@ -818,49 +857,54 @@ export class World {
     if (!this._prism) this._prism = new THREE.CylinderGeometry(1, 1, 1, 3, 1);
     return this._prism;
   }
+  // Крыша, балки, перекрытие — один кусок: держится, пока цела половина верхнего ряда стен
+  topPiece(B, st, w, d, y0, h, color, draw, k = 4.5) {
+    B.roof = this.blk(B, { x: st.x, z: st.z, y0, y1: y0 + h, hw: w / 2, hd: d / 2, yaw: st.yaw || 0, color, tough: 'wood', k, roofPiece: true }, draw);
+    return B.roof;
+  }
   house(st, color, mat = 'stone') {
     const { w, d, h } = st;
     const y0 = this.height(st.x, st.z) - 0.05;
     const t = 0.4, ruin = st.ruin || 0;
-    const rec = { pieces: [], gone: 0, roof: null, walls: 0 };
-    const o = { ruin, mat, house: rec };
+    const B = this.ruin.building({ yaw: st.yaw || 0, arch: mat === 'wood' ? 1 : 2 });
+    const o = { ruin, mat, house: B };
     this.wallLine(st, -w / 2, d / 2, w / 2, d / 2, y0, h, t, color, { ...o, door: 0.5 });
     this.wallLine(st, -w / 2, -d / 2, w / 2, -d / 2, y0, h, t, color, o);
     this.wallLine(st, -w / 2, -d / 2 + t / 2, -w / 2, d / 2 - t / 2, y0, h, t, color, { ...o, door: ruin > 0.5 ? undefined : 0.3 });
     this.wallLine(st, w / 2, -d / 2 + t / 2, w / 2, d / 2 - t / 2, y0, h, t, color, o);
     this.sb.box(w - 0.2, 0.12, d - 0.2, st.x, y0 + 0.04, st.z, this.C.woodDark, st.yaw || 0);
-    // Угловые камни и цоколь
+    // Угловые камни: свои блоки, иначе после обвала стен углы висели бы в воздухе
     if (mat === 'stone') {
       for (const [cx, cz] of [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]]) {
         const [qx, qz] = this.L(st, cx, cz);
-        const top = h * (ruin ? 0.4 + this.rand() * 0.5 : 1);
-        for (let yy = 0, k = 0; yy < top - 0.3; yy += 0.42, k++) {
-          this.sb.box(k % 2 ? 0.62 : 0.48, 0.38, k % 2 ? 0.48 : 0.62, qx, y0 + yy + 0.2, qz, 0xb3ab9a, st.yaw || 0, 0, 0, 0.08);
-        }
+        const top = h * (ruin ? 0.4 + this.rand() * 0.5 : 1), n = Math.max(1, Math.round(top / 1.6));
+        for (let i = 0; i < n; i++) this.blk(B, { x: qx, z: qz, y0: y0 + (top * i) / n, y1: y0 + (top * (i + 1)) / n, hw: 0.31, hd: 0.31, yaw: st.yaw || 0, color: 0xb3ab9a, tough: 'stone', k: 0.8 }, () => {
+          for (let yy = 0, k = 0; yy < top - 0.3; yy += 0.42, k++) {
+            if (Math.min(n - 1, Math.floor((yy + 0.2) / top * n)) !== i) continue;
+            this.sb.box(k % 2 ? 0.62 : 0.48, 0.38, k % 2 ? 0.48 : 0.62, qx, y0 + yy + 0.2, qz, 0xb3ab9a, st.yaw || 0, 0, 0, 0.08);
+          }
+        });
       }
     }
-    // Крыша (или уцелевшие балки) держится на стенах: выбьют треть стен — обрушится
-    rec.walls = rec.pieces.length;
-    this.beginPiece();
-    if (st.roof && ruin < 0.5) {
+    if (st.roof && ruin < 0.5) this.topPiece(B, st, w, d, y0 + h, 2.7, this.C.roof, () => {
       this.roof(st, w, d, y0 + h, 2.6, this.C.roof);
       this.sb.box(0.16, 0.14, d + 0.8, st.x, y0 + h + 2.62, st.z, this.C.woodDark, st.yaw || 0);
       const [cx, cz] = this.L(st, w * 0.22, -d * 0.22);
       this.solid(0.6, 3.6, 0.6, cx, y0 + h - 0.2, cz, st.yaw, mat === 'wood' ? this.C.stone : color, 'stone', 0.06);
       this.sb.box(0.72, 0.12, 0.72, cx, y0 + h + 3.42, cz, 0x4a4540, st.yaw || 0);
-    }
-    else if (ruin < 0.8) {
+    });
+    else if (ruin < 0.8) this.topPiece(B, st, w, d, y0 + h * 0.8, 0.3, this.C.woodDark, () => {
       for (let i = 0; i < 3; i++) {
         if (this.rand() < 0.4) continue;
         const [bx, bz] = this.L(st, (i - 1) * w * 0.3, 0);
         this.sb.box(0.18, 0.2, d, bx, y0 + h * 0.85, bz, this.C.woodDark, st.yaw || 0, 0, this.rand.range(-0.2, 0.2));
       }
-    }
-    rec.roof = this.endPiece({ strength: 9, x: st.x, z: st.z, rad: Math.hypot(w, d) / 2, y0: y0 + h * 0.8, y1: y0 + h + 3, color: st.roof && ruin < 0.5 ? this.C.roof : this.C.woodDark, house: rec, soft: true, roofPiece: true });
+    }, 1.2);
     for (let i = 0; i < 3; i++) {
       const [rx, rz] = this.L(st, this.rand.range(-w / 2, w / 2), this.rand.range(-d / 2, d / 2));
       if (ruin > 0.3) this.rubble(rx, rz, y0, color);
     }
+    return B;
   }
   // Мешок с песком — сплюснутая «подушка»
   bag(x, y, z, half, yaw, col) {
@@ -911,18 +955,12 @@ export class World {
         }
         case 'shed': {
           const { w, d, h } = st;
-          const rec = { pieces: [], gone: 0, roof: null, walls: 0 }, wo = { mat: 'wood', windows: false, house: rec };
+          const B = this.ruin.building({ yaw, arch: 1 }), wo = { mat: 'wood', windows: false, house: B };
           this.wallLine(st, -w / 2, -d / 2, w / 2, -d / 2, y, h, 0.3, C.wood, wo);
           this.wallLine(st, -w / 2, -d / 2, -w / 2, d / 2, y, h, 0.3, C.wood, wo);
           this.wallLine(st, w / 2, -d / 2, w / 2, d / 2, y, h, 0.3, C.wood, wo);
-          rec.walls = rec.pieces.length;
-          this.beginPiece();
-          for (const px of [-w / 2, w / 2]) {
-            const [x, z] = this.L(st, px, d / 2 - 0.2);
-            this.solid(0.3, h, 0.3, x, y, z, yaw, C.woodDark, 'wood');
-          }
-          this.roof(st, w, d, y + h, 1.6, C.roof);
-          rec.roof = this.endPiece({ strength: 9, x: st.x, z: st.z, rad: Math.hypot(w, d) / 2, y0: y + h * 0.8, y1: y + h + 2, color: C.roof, house: rec, soft: true, roofPiece: true });
+          for (const px of [-w / 2, w / 2]) { const [x, z] = this.L(st, px, d / 2 - 0.2); this.stack(B, x, z, yaw, 0.3, 0.3, y, y + h, C.woodDark, 'wood', 'wood'); }
+          this.topPiece(B, st, w, d, y + h, 1.7, C.roof, () => this.roof(st, w, d, y + h, 1.6, C.roof));
           break;
         }
         case 'church': this.church(st, y); break;
@@ -1014,11 +1052,13 @@ export class World {
           break;
         }
         case 'well': {
+          this.beginPiece();
           this.sb.cyl(0.85, 0.9, 0.9, 8, st.x, y + 0.45, st.z, C.stone);
           this.sb.box(0.1, 1.8, 0.1, st.x - 0.7, y + 0.9, st.z, C.woodDark);
           this.sb.box(0.1, 1.8, 0.1, st.x + 0.7, y + 0.9, st.z, C.woodDark);
           this.sb.box(1.8, 0.1, 1.2, st.x, y + 1.85, st.z, C.roof, 0, 0, 0);
           this.addCyl(st.x, st.z, y, y + 0.9, 0.9, 'stone');
+          this.endPiece({ strength: 2, x: st.x, z: st.z, rad: 0.95, y0: y, y1: y + 1.9, color: C.stone });
           break;
         }
         case 'cart': {
@@ -1039,6 +1079,7 @@ export class World {
         case 'logs': {
           const rows = [4, 3, 2];
           let lvl = 0;
+          this.beginPiece();
           for (const n of rows) {
             for (let i = 0; i < n; i++) {
               const [x, z] = this.L(st, 0, (i - (n - 1) / 2) * 0.72);
@@ -1047,6 +1088,7 @@ export class World {
             lvl++;
           }
           this.addBox(st.x, st.z, y, y + 1.6, 2.5, 1.4, yaw, 'wood');
+          this.endPiece({ strength: 2, x: st.x, z: st.z, rad: 1.9, y0: y, y1: y + 1.7, color: C.wood, planks: true });
           break;
         }
         case 'tankwreck': this.tankWreck(st, y); break;
@@ -1068,25 +1110,29 @@ export class World {
         }
         case 'tower': {
           // Наблюдательная вышка: четыре столба, раскосы, площадка с перилами и крыша
-          const h = 6.2, half = 1.25;
+          // Подбили две опоры — вышка валится
+          const h = 6.2, half = 1.25, B = this.ruin.building({ yaw, arch: 1 }), rows = [[], [], []];
           for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
             const [x, z] = this.L(st, lx * half, lz * half);
-            this.solid(0.24, h + 2.3, 0.24, x, this.height(x, z) - 0.1, z, yaw, C.woodDark, 'wood');
+            this.stack(B, x, z, yaw, 0.24, 0.24, this.height(x, z) - 0.1, y + h + 2.2, C.woodDark, 'wood', 'wood', { rows: 3, base: true }).forEach((p, i) => { p.alone = true; rows[i].push(p); });
           }
-          this.sb.box(half * 2 + 0.9, 0.14, half * 2 + 0.9, st.x, y + h, st.z, C.wood, yaw);
-          for (const [lx, lz, len, ry] of [[0, -1, 1, 0], [0, 1, 1, 0], [-1, 0, 1, Math.PI / 2], [1, 0, 1, Math.PI / 2]]) {
-            const [x, z] = this.L(st, lx * (half + 0.4), lz * (half + 0.4));
-            this.sb.box(half * 2 + 0.9, 0.1, 0.08, x, y + h + 1.0, z, C.wood, yaw + ry);
-            this.sb.box(half * 2 + 0.9, 0.5, 0.05, x, y + h + 0.35, z, C.woodDark, yaw + ry, 0, 0, 0.1);
-            // Раскосы между столбами
-            const [bx, bz] = this.L(st, lx * half, lz * half);
-            for (const [yy, tilt] of [[1.7, 0.72], [4.4, -0.72]]) this.sb.box(0.1, 0.1, half * 2.9, bx, y + yy, bz, C.wood, yaw + ry + Math.PI / 2, tilt, 0, 0.1);
-          }
-          this.roof(st, half * 2 + 0.4, half * 2 + 0.4, y + h + 2.2, 1.3, C.roof);
-          // Лестница
-          const [ax, az] = this.L(st, 0, half + 0.55);
-          for (const sx of [-0.28, 0.28]) { const [rx, rz] = this.L(st, sx, half + 0.55); this.sb.box(0.07, h + 0.4, 0.07, rx, y + h / 2, rz, C.woodDark, yaw, 0.08, 0); }
-          for (let k = 0; k < 13; k++) this.sb.box(0.6, 0.05, 0.05, ax, y + 0.4 + k * 0.45, az, C.wood, yaw);
+          const top = this.blk(B, { x: st.x, z: st.z, y0: y + h + 2.2, y1: y + h + 3.5, hw: half + 0.5, hd: half + 0.5, yaw, color: C.wood, tough: 'wood', k: 4, need: 3 }, () => {
+            this.solid(half * 2 + 0.9, 0.14, half * 2 + 0.9, st.x, y + h - 0.07, st.z, yaw, C.wood, 'wood');
+            for (const [lx, lz, len, ry] of [[0, -1, 1, 0], [0, 1, 1, 0], [-1, 0, 1, Math.PI / 2], [1, 0, 1, Math.PI / 2]]) {
+              const [x, z] = this.L(st, lx * (half + 0.4), lz * (half + 0.4));
+              this.sb.box(half * 2 + 0.9, 0.1, 0.08, x, y + h + 1.0, z, C.wood, yaw + ry);
+              this.sb.box(half * 2 + 0.9, 0.5, 0.05, x, y + h + 0.35, z, C.woodDark, yaw + ry, 0, 0, 0.1);
+              // Раскосы между столбами
+              const [bx, bz] = this.L(st, lx * half, lz * half);
+              for (const [yy, tilt] of [[1.7, 0.72], [4.4, -0.72]]) this.sb.box(0.1, 0.1, half * 2.9, bx, y + yy, bz, C.wood, yaw + ry + Math.PI / 2, tilt, 0, 0.1);
+            }
+            this.roof(st, half * 2 + 0.4, half * 2 + 0.4, y + h + 2.2, 1.3, C.roof);
+            // Лестница
+            const [ax, az] = this.L(st, 0, half + 0.55);
+            for (const sx of [-0.28, 0.28]) { const [rx, rz] = this.L(st, sx, half + 0.55); this.sb.box(0.07, h + 0.4, 0.07, rx, y + h / 2, rz, C.woodDark, yaw, 0.08, 0); }
+            for (let k = 0; k < 13; k++) this.sb.box(0.6, 0.05, 0.05, ax, y + 0.4 + k * 0.45, az, C.wood, yaw);
+          });
+          B.tower = [{ x: st.x, z: st.z, r: half, rows, top: [top] }];
           break;
         }
         default: if (EXTRA[st.t]) EXTRA[st.t](this, st, y);
@@ -1094,49 +1140,65 @@ export class World {
     }
   }
   church(st, y) {
-    const C = this.C, w = 11, d = 20, h = 7.5;
-    const s = { ...st, w, d };
-    const o = { ruin: 0.45, mat: 'stone' };
+    const C = this.C, w = 11, d = 20, h = 7.5, yaw = st.yaw || 0;
+    const s = { ...st, w, d }, B = this.ruin.building({ yaw });
+    const o = { ruin: 0.45, mat: 'stone', house: B };
     this.wallLine(s, -w / 2, d / 2, w / 2, d / 2, y, h, 0.7, C.stone, { ...o, door: 0.5 });
     this.wallLine(s, -w / 2, -d / 2, w / 2, -d / 2, y, h, 0.7, C.stone, { ...o, door: 0.5 });
     this.wallLine(s, -w / 2, -d / 2 + 0.35, -w / 2, d / 2 - 0.35, y, h, 0.7, C.stone, { ...o, door: 0.5 });
     this.wallLine(s, w / 2, -d / 2 + 0.35, w / 2, d / 2 - 0.35, y, h, 0.7, C.stone, { ...o, door: 0.4 });
-    // Колокольня у задней стены
+    // Колокольня у задней стены — отдельная постройка: семь поясов кладки, звонница и шатёр
     const [tx, tz] = this.L(s, w / 2 - 0.5, -d / 2 - 2.3);
-    this.solid(4.4, 14, 4.4, tx, y, tz, st.yaw, C.stone, 'stone', 0.04);
-    for (const [px, pz] of [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]]) {
-      const [x, z] = this.L({ ...s, x: tx, z: tz }, px, pz);
-      this.sb.box(0.7, 2.6, 0.7, x, y + 15.3, z, C.stone, st.yaw);
-    }
-    const m = GeoBuilder.mat(tx, y + 18.2, tz, 0, (st.yaw || 0) + Math.PI / 4, 0, 3.4, 3.2, 3.4);
-    this.sb.add(this.pyramid(), m, C.roof, 0.05);
-    this.sb.box(4.6, 0.4, 4.6, tx, y + 14.2, tz, C.stone, st.yaw);
-    // Балки, скамьи и завалы внутри
+    this.quads(this.ruin.building({ yaw }), tx, tz, yaw, 4.4, y, y + 14, C.stone, 'thick', 7, { h: 6, color: C.roof, tough: 'stone', draw: () => {
+      this.sb.box(4.6, 0.4, 4.6, tx, y + 14.2, tz, C.stone, yaw);
+      for (const [px, pz] of [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]]) { const [x, z] = this.L({ yaw, x: tx, z: tz }, px, pz); this.sb.box(0.7, 2.6, 0.7, x, y + 15.3, z, C.stone, yaw); }
+      this.sb.add(this.pyramid(), GeoBuilder.mat(tx, y + 18.2, tz, 0, yaw + Math.PI / 4, 0, 3.4, 3.2, 3.4), C.roof, 0.05);
+    } });
+    // Балки держатся на стенах; скамьи и завалы внутри
+    const beams = [];
     for (let i = 0; i < 4; i++) {
       const [bx, bz] = this.L(s, 0, -d / 2 + 3 + i * 4.5);
-      if (this.rand() < 0.6) this.sb.box(w, 0.25, 0.25, bx, y + h - 0.3, bz, C.woodDark, st.yaw, 0, this.rand.range(-0.15, 0.15));
+      if (this.rand() < 0.6) beams.push([bx, bz, this.rand.range(-0.15, 0.15)]);
       const [px, pz] = this.L(s, this.rand.range(-3, 3), -d / 2 + 4 + i * 4);
-      this.solid(2.4, 0.5, 0.5, px, y, pz, (st.yaw || 0) + this.rand.range(-0.4, 0.4), C.woodDark, 'wood');
+      this.solid(2.4, 0.5, 0.5, px, y, pz, yaw + this.rand.range(-0.4, 0.4), C.woodDark, 'wood');
       this.rubble(px + 1, pz - 1, y, C.stone);
     }
+    if (beams.length) this.topPiece(B, s, w, d, y + h - 0.6, 0.6, C.woodDark, () => { for (const [bx, bz, a] of beams) this.sb.box(w, 0.25, 0.25, bx, y + h - 0.3, bz, C.woodDark, yaw, 0, a); }, 2);
   }
   chapel(st, y) {
-    const C = this.C, w = 7, d = 11, h = 5;
+    const C = this.C, w = 7, d = 11, h = 5, yaw = st.yaw || 0;
     this.house({ ...st, w, d, h, ruin: 0.15, roof: true }, C.stone, 'stone');
     const [tx, tz] = this.L(st, 0, -d / 2 - 1.6);
-    this.solid(3, 9, 3, tx, y, tz, st.yaw, C.stone, 'stone', 0.04);
-    const m = GeoBuilder.mat(tx, y + 10.6, tz, 0, (st.yaw || 0) + Math.PI / 4, 0, 2.3, 3.2, 2.3);
-    this.sb.add(this.pyramid(), m, C.roof, 0.05);
+    this.quads(this.ruin.building({ yaw }), tx, tz, yaw, 3, y, y + 9, C.stone, 'stone', 5, { h: 3.2, color: C.roof, draw: () => this.sb.add(this.pyramid(), GeoBuilder.mat(tx, y + 10.6, tz, 0, yaw + Math.PI / 4, 0, 2.3, 3.2, 2.3), C.roof, 0.05) });
   }
   pyramid() {
     if (!this._pyr) this._pyr = new THREE.ConeGeometry(1, 1, 4, 1);
     return this._pyr;
   }
+  // Круглая башня: пояса по n клиньев стены толщиной t. Возвращает пояса блоков; столкновение общее, пока башня цела
+  ringTower(B, x, z, y0, y1, r0, r1, t, n, rowsN, color, tough) {
+    const rows = [], all = [], quad = (P, N, I, a, b, c, d) => { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [d[0] - a[0], d[1] - a[1], d[2] - a[2]], q = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...q) || 1, k = P.length / 3; for (const p of [a, b, c, d]) { P.push(...p); N.push(q[0] / l, q[1] / l, q[2] / l); } I.push(k, k + 1, k + 2, k, k + 2, k + 3); };
+    for (let i = 0; i < rowsN; i++) {
+      const ya = lerp(y0, y1, i / rowsN), yb = lerp(y0, y1, (i + 1) / rowsN), ra = lerp(r0, r1, i / rowsN), rb = lerp(r0, r1, (i + 1) / rowsN), row = [];
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * TAU, b = ((k + 1) / n) * TAU, m = (a + b) / 2, at = (q, r, yy) => [x + Math.sin(q) * r, yy, z + Math.cos(q) * r], R = ((ra + rb) / 2) * Math.cos(Math.PI / n);
+        row.push(this.blk(B, { x: x + Math.sin(m) * (R - t / 2), z: z + Math.cos(m) * (R - t / 2), y0: ya, y1: yb, hw: R * Math.tan(Math.PI / n), hd: t / 2, yaw: m, color, tough, base: i === 0 }, () => {
+          const P = [], N = [], I = [], [A, D, E, F] = [at(a, ra, ya), at(b, ra, ya), at(b, rb, yb), at(a, rb, yb)], [a2, d2, e2, f2] = [at(a, ra - t, ya), at(b, ra - t, ya), at(b, rb - t, yb), at(a, rb - t, yb)];
+          quad(P, N, I, A, D, E, F); quad(P, N, I, d2, a2, f2, e2); quad(P, N, I, F, E, e2, f2); quad(P, N, I, A, a2, d2, D); quad(P, N, I, D, d2, e2, E); quad(P, N, I, a2, A, F, f2);
+          const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I);
+          this.sb.add(g, GeoBuilder.mat(0, 0, 0), color, 0.03);
+        }));
+      }
+      rows.push(row); all.push(...row);
+    }
+    this.joinCol(this.addCyl(x, z, y0 - 0.5, y1, (r0 + r1) / 2 + 0.2, 'stone'), all);
+    return rows;
+  }
   windmill(st, y) {
-    const C = this.C;
-    this.sb.cyl(2.4, 3.2, 9, 8, st.x, y + 4.5, st.z, C.stone, 0, 0.2);
-    this.sb.cyl(0.3, 2.8, 2.8, 8, st.x, y + 10.4, st.z, C.roof, 0, 0.2);
-    this.addCyl(st.x, st.z, y - 0.5, y + 11, 3.0, 'stone');
+    const C = this.C, B = this.ruin.building({ yaw: 0 });
+    const rows = this.ringTower(B, st.x, st.z, y - 0.1, y + 9, 3.2, 2.4, 0.62, 8, 5, C.stone, 'stone');
+    const cap = this.blk(B, { x: st.x, z: st.z, y0: y + 9, y1: y + 11.8, hw: 2.4, hd: 2.4, color: C.roof, tough: 'wood', k: 5, need: 4 }, () => { this.sb.cyl(0.3, 2.8, 2.8, 8, st.x, y + 10.4, st.z, C.roof, 0, 0.2); this.addCyl(st.x, st.z, y + 9, y + 11, 2.4, 'wood'); });
+    B.tower = [{ x: st.x, z: st.z, r: 2.9, rows, top: [cap] }];
     const blades = new GeoBuilder();
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * TAU;
@@ -1149,50 +1211,50 @@ export class World {
     mesh.castShadow = true;
     this.group.add(mesh);
     this.windmills.push(mesh);
+    // Крылья падают вместе с башней; если сбили только шатёр — рассыпаются
+    const off = () => { const i = this.windmills.indexOf(mesh); if (i < 0) return false; this.windmills.splice(i, 1); return true; };
+    B.onFall = (g) => { if (off()) g.add(mesh); };
+    B.onLoss = (pc) => { if (pc !== cap || !off()) return; this.group.remove(mesh); for (let i = 0; i < 22; i++) this.ruin.heaps.wood.add(mesh.position.x + (Math.random() - 0.5) * 7, mesh.position.y + (Math.random() - 0.5) * 7, mesh.position.z, 0.2, 0.06, 1.4, C.woodDark, [(Math.random() - 0.5) * 3, 0, Math.random() * 2]); };
   }
   bunker(st, y) {
-    const C = this.C, w = st.w, d = st.d, h = 2.4, t = 0.55;
-    const y0 = y - 0.35, conc = 0x8a8a82;
+    const w = st.w, d = st.d, h = 2.4, t = 0.55, yaw = st.yaw || 0;
+    const y0 = y - 0.35, conc = 0x8a8a82, B = this.ruin.building({ yaw, arch: 1 });
+    // Бетон: разбить можно, но несколькими попаданиями в одно место
+    const part = (lx, lz, bw, bh, bd, ya, color = conc, base = false) => { const [x, z] = this.L(st, lx, lz); this.blk(B, { x, z, y0: ya, y1: ya + bh, hw: bw / 2, hd: bd / 2, yaw, color, tough: 'concrete', base }, () => this.solid(bw, bh, bd, x, ya, z, yaw, color, 'stone', 0.03)); };
     // Плита под полом: блиндаж может стоять над окопом — снизу это крытый проход, а не висящие стены
-    this.solid(w + 0.5, 0.36, d + 0.5, st.x, y - 0.32, st.z, st.yaw, 0x7d7d76, 'stone');
-    // Передняя стена с амбразурой (локальная −Z смотрит на врага при yaw=0)
-    const [fx, fz] = this.L(st, 0, -d / 2);
-    this.solid(w, 1.2, t, fx, y0, fz, st.yaw, conc, 'stone');
-    this.solid(w, h - 1.55, t, fx, y0 + 1.55, fz, st.yaw, conc, 'stone');
+    this.solid(w + 0.5, 0.36, d + 0.5, st.x, y - 0.32, st.z, yaw, 0x7d7d76, 'stone');
     for (const s of [-1, 1]) {
-      const [sx, sz] = this.L(st, (s * w) / 2, 0);
-      this.solid(t, h, d - t, sx, y0, sz, st.yaw, conc, 'stone');
+      // Передняя стена с амбразурой (локальная −Z смотрит на врага при yaw=0), бока, задняя стена с проходом
+      part(s * w / 4, -d / 2, w / 2, 1.2, t, y0, conc, true);
+      part(s * w / 4, -d / 2, w / 2, h - 1.55, t, y0 + 1.55);
+      for (const q of [-1, 1]) part((s * w) / 2, (q * (d - t)) / 4, t, h, (d - t) / 2, y0, conc, true);
+      part(s * (w / 4 + 0.3), d / 2, w / 2 - 0.6, h, t, y0, conc, true);
+      for (const q of [-1, 1]) part((s * (w + 0.6)) / 4, (q * (d + 0.6)) / 4, (w + 0.6) / 2, 0.45, (d + 0.6) / 2, y0 + h, 0x7d7d76);
     }
-    for (const s of [-1, 1]) {
-      const [bx, bz] = this.L(st, s * (w / 4 + 0.3), d / 2);
-      this.solid(w / 2 - 0.6, h, t, bx, y0, bz, st.yaw, conc, 'stone');
-    }
-    this.solid(w + 0.6, 0.45, d + 0.6, st.x, y0 + h, st.z, st.yaw, 0x7d7d76, 'stone');
-    this.sandbags(...this.L(st, 0, -d / 2 - 0.9), st.yaw, w * 0.9, 2);
+    this.sandbags(...this.L(st, 0, -d / 2 - 0.9), yaw, w * 0.9, 2);
   }
   blockhouse(st, y) {
     const C = this.C, w = 10, d = 10, h = 3.3;
-    const s = { ...st, w, d };
+    const s = { ...st, w, d }, B = this.ruin.building({ yaw: st.yaw || 0, arch: 1 });
     for (const [ax, az, bx, bz, door] of [
       [-w / 2, d / 2, w / 2, d / 2, 0.5], [-w / 2, -d / 2, w / 2, -d / 2, undefined],
       [-w / 2, -d / 2 + 0.2, -w / 2, d / 2 - 0.2, undefined], [w / 2, -d / 2 + 0.2, w / 2, d / 2 - 0.2, undefined],
-    ]) this.wallLine(s, ax, az, bx, bz, y, h, 0.45, C.wood, { mat: 'wood', door, windows: true });
-    this.roof(s, w, d, y + h, 2.4, C.roof);
+    ]) this.wallLine(s, ax, az, bx, bz, y, h, 0.45, C.wood, { mat: 'wood', door, windows: true, house: B });
+    this.topPiece(B, s, w, d, y + h, 2.5, C.roof, () => this.roof(s, w, d, y + h, 2.4, C.roof));
   }
   fort(st, y) {
-    const C = this.C, R = 15, h = 4.2, t = 1.6;
+    const C = this.C, R = 15, h = 4.2, t = 1.6, yaw = st.yaw || 0;
     const sides = [[-R, -R, R, -R], [R, -R, R, R], [R, R, -R, R], [-R, R, -R, -R]];
     for (const [ax, az, bx, bz] of sides) {
       const len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len;
       // Ворота посередине
-      const g = 2.4;
-      this.wallLine(st, ax + ux * 2.5, az + uz * 2.5, ax + ux * (len / 2 - g), az + uz * (len / 2 - g), y, h, t, C.stone, { ruin: 0.25, mat: 'stone', windows: false });
-      this.wallLine(st, ax + ux * (len / 2 + g), az + uz * (len / 2 + g), bx - ux * 2.5, bz - uz * 2.5, y, h, t, C.stone, { ruin: 0.25, mat: 'stone', windows: false });
+      const g = 2.4, o = () => ({ ruin: 0.25, mat: 'stone', windows: false, house: this.ruin.building({ yaw }) });
+      this.wallLine(st, ax + ux * 2.5, az + uz * 2.5, ax + ux * (len / 2 - g), az + uz * (len / 2 - g), y, h, t, C.stone, o());
+      this.wallLine(st, ax + ux * (len / 2 + g), az + uz * (len / 2 + g), bx - ux * 2.5, bz - uz * 2.5, y, h, t, C.stone, o());
     }
     for (const [cx, cz] of [[-R, -R], [R, -R], [R, R], [-R, R]]) {
       const [x, z] = this.L(st, cx, cz);
-      this.solid(5, 6.5, 5, x, y - 0.2, z, st.yaw, C.stone, 'stone', 0.05);
-      this.sb.box(5.6, 0.5, 5.6, x, y + 6.4, z, 0x7d7a74, st.yaw);
+      this.quads(this.ruin.building({ yaw }), x, z, yaw, 5, y - 0.2, y + 6.3, C.stone, 'thick', 4, { h: 0.5, color: 0x7d7a74, draw: () => this.solid(5.6, 0.5, 5.6, x, y + 6.15, z, yaw, 0x7d7a74, 'stone', 0.03) });
     }
     this.house({ ...st, w: 8, d: 7, h: 4.5, ruin: 0.5, roof: false }, C.stone, 'stone');
     for (const [px, pz] of [[-8, 6], [7, -7], [8, 8], [-7, -8]]) {
@@ -1318,6 +1380,7 @@ export class World {
       else if (cut) { s.lineTo(cut, 0); s.lineTo(0.02, ridge - 0.35); s.lineTo(-cut, 0); }
       return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }).translate(0, 0, -depth / 2);
     };
+    this.beginPiece();
     const put = (g, lx, ly, lz, ry = 0, c = col) => { const [px, pz] = this.L(st, lx, lz); this.sb.add(g, GeoBuilder.mat(px, y + ly, pz, 0, yaw + ry, 0), c, 0.04); };
     put(TENT.shell ||= shell(d, true), 0, 0, 0);
     put(TENT.back ||= shell(0.03, false), 0, 0, d / 2 - 0.03);
@@ -1338,6 +1401,7 @@ export class World {
     const [nx, nz] = this.L(st, -1.05, 0.5); this.sb.box(0.75, 0.08, 1.9, nx, y + 0.42, nz, col, yaw); this.sb.box(0.7, 0.34, 1.8, nx, y + 0.2, nz, C.woodDark, yaw);
     const [cx, cz] = this.L(st, 1.05, 1.3); this.sb.box(0.7, 0.5, 0.9, cx, y + 0.3, cz, C.wood, yaw + 0.1);
     this.addBox(x, z, y, y + 2.1, w / 2 - 0.05, d / 2 - 0.1, yaw, 'sand');
+    this.endPiece({ strength: 1, x, z, rad: 2, y0: y, y1: y + ridge, color: col });
   }
   buildHQs() {
     const C = this.C;
@@ -1753,6 +1817,12 @@ export class World {
     const o = MAT_OPTS[kind] || MAT_OPTS.plain;
     return this.gfx.triplanar(o.tex || kind, o);
   }
+  // Материал падающего куска: рисунок держится за кусок, а не за место в мире
+  bodyMat(kind) {
+    if (!this.gfx) return this.mat(kind);
+    const o = MAT_OPTS[kind] || MAT_OPTS.plain;
+    return this.gfx.triplanar(o.tex || kind, { ...o, local: true, instColor: false, key: (o.key || '') + 'body' });
+  }
   // Плотность травы и её оттенок в точке
   grassAt(x, z) {
     const i = clamp(Math.round(x + HALF), 0, N), j = clamp(Math.round(z + HALF), 0, N);
@@ -2150,6 +2220,7 @@ export class World {
     for (const f of this.treeFields) f.update(v, nearR);
   }
   update(dt) {
+    this.ruin.update(dt);
     for (const m of this.windmills) m.rotation.z += dt * 0.35;
     // Падающие деревья: наклон ускоряется, как у настоящего ствола; у земли — удар и пыль
     if (this.falling.length) this.treesMoved = true;

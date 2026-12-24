@@ -302,6 +302,16 @@ export class GameAudio {
     if (heavy) this.tone(dest, t0, 0.3, 70, 38, 0.6 * att);
     for (let i = 0; i < (heavy ? 4 : 2); i++) this.noiseBurst(dest, t0 + 0.08 + Math.random() * 0.4, 0.06, 1800 + Math.random() * 1500, 0.2 * att, 'bandpass', 2);
   }
+  // Обвал: долгий низкий гул и удары камней вразнобой
+  rumble(x, y, z) {
+    if (!this.ctx) return;
+    const { d, pan } = this.spatial(x, y, z);
+    if (d > 260) return;
+    const att = 1 / Math.pow(1 + d / 26, 1.05), dest = this.out(pan), t0 = this.t + Math.min(0.5, d / 340);
+    this.noiseBurst(dest, t0, 2.6, 420, 0.95 * att, 'lowpass', 0.6, this.brown, 120);
+    this.tone(dest, t0 + 0.1, 1.5, 52, 30, 0.7 * att);
+    for (let i = 0; i < 12; i++) { const t = t0 + 0.15 + Math.random() * 1.9; this.noiseBurst(dest, t, 0.12 + Math.random() * 0.2, 500 + Math.random() * 900, (0.12 + Math.random() * 0.25) * att, 'lowpass', 0.8, this.noise, 200); this.tone(dest, t, 0.12, 80 + Math.random() * 50, 42, 0.18 * att); }
+  }
   // Дерево: скрип при падении, удар и шелест веток при ударе о землю
   treeFall(x, y, z, landed) {
     if (!this.ctx) return;
