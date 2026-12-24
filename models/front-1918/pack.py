@@ -82,6 +82,7 @@ def make(name):
     g = build(0); raw = lib.collect(g, skip_ao=g.meta.get('skip_ao', ()))
     tri = 0
     for pn, p in raw.items(): h, b = encode(p, pal); out['parts'][pn] = h; out['blobs'].append(b); tri += h['i'] // 3
+    os.makedirs(CACHE, exist_ok=True); json.dump({k: dict(v=np.round(r['pos'], 2).tolist(), f=r['idx'].tolist()) for k, r in raw.items()}, open(os.path.join(CACHE, name + '.mesh.json'), 'w'))   # для подбора хвата
     out['meta'] = g.meta; stats = [f'{tri} тр., {sum(h["n"] for h in out["parts"].values())} верш.']
     for lod in (1, 2):
         g = build(lod); raw = lib.collect(g, rays=20, aodist=40)
@@ -100,7 +101,7 @@ def make(name):
 def link():
     head = dict(guns={}); body = b''
     for f in sorted(os.listdir(CACHE)):
-        if not f.endswith('.json'): continue
+        if not f.endswith('.json') or f.endswith('.mesh.json') or f.endswith('.pose.json') or f.endswith('.hands.json'): continue
         n = f[:-5]; j = json.load(open(os.path.join(CACHE, f))); b = open(os.path.join(CACHE, n + '.bin'), 'rb').read(); at = len(body)
         for p in j['parts'].values(): p['at'] = at; at += p['n'] * 18 + p['i'] * 2
         assert at - len(body) == len(b), (n, at - len(body), len(b)); body += b
