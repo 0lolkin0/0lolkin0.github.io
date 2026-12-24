@@ -477,3 +477,12 @@ def tangent(g, u0, u1, base, H, w=13, gap=1.6, deep=3.2):
     lf = ext([(u0 - 1, H - 8, 1), (u0 + 3.6, H - 8), (u1, base + 4.5), (u1, base + 7.4, 1), (u0 + 5, H - 3.6, 3), (u0 + 3.6, H, 0.4), (u0 - .4, H, 0.4)], w - 1.6); cut(lf, extu([(-gap, H + 1), (0, H - deep), (gap, H + 1)], 30, u0)); g.add(bev(lf, 0.25, 1), 'blued2', tess=9)
     k = 0.45; m = (u0 + (u1 - u0) * k, H - 6 + (base + 6 - H + 6) * k); g.add(bev(box(w + 1.6, 4.4, 8, m[0], m[1] + 1.6), 0.4, 2), 'steel2')
     for s in (-1, 1): g.add(bev(pin(m[0], m[1] + 1.4, 3, min(s * w / 2, s * (w / 2 + 3)), max(s * w / 2, s * (w / 2 + 3))), 0.3, 1), 'steel2')
+def knurl(g, u, v, r, x, mat, step=1.15, h=0.35):
+    """Сетка насечки на круглой головке: тонкие валики крест-накрест."""
+    if LOD: return
+    s = 1 if x > 0 else -1
+    for t in (35, -35):
+        n = int(r / step)
+        for i in range(-n, n + 1):
+            d = i * step; l = math.sqrt(max(0, r * r - d * d)) * 2
+            if l > 1: o = box(h * 2, h * 1.2, l, u, v + d, x); rot(o, t + 90 if False else t, u, v); g.add(o, mat, auto=60)
