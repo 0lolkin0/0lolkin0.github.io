@@ -397,7 +397,7 @@ export class Ruin {
     this.shatter(p, x, y, z, null, b.hinge ? b.ax.z * -v * 0.35 : b.vx, k * 1.5, b.hinge ? b.ax.x * v * 0.35 : b.vz, b.roof ? 1.6 : 0.85);
     if (!p.void) this.pile(x, z, Math.min(1.4, p.hw), p.tough === 'wood' ? 0.24 : 0.4, p.yaw || 0, p.tough === 'wood' ? 'wood' : 'stone');
     // Тяжёлый кусок проламывает то, на что упал
-    if (v > 4 && !p.void && p.tough !== 'cloth') this.blast(x, g + 0.4, z, Math.max(p.hw, p.hd) + 0.5, v * (p.tough === 'wood' ? 5 : 13), b.by);
+    if (v > 4 && !p.void && p.tough !== 'cloth') this.blast(x, g + 0.4, z, Math.max(p.hw, p.hd) + 0.5, v * (p.tough === 'wood' ? 3 : b.hinge ? 13 : 5), b.by);
     if (this.w.onCrush) this.w.onCrush(x, g, z, Math.max(p.hw, p.hd) * (b.roof ? 0.9 : 0.8) + 0.5, clamp(v * (p.tough === 'wood' ? 9 : 16), 15, 220), b.by);
   }
 }
