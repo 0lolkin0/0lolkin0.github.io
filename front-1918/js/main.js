@@ -1902,7 +1902,10 @@ class Game {
     let dt = Math.min(0.05, rawDt);
     this.last = now;
     if (!this.warm && (this.state === 'menu' || this.state === 'pause')) return;
+    // Арсенал закрывает весь экран: мир под ним не рисуем. Бой кончился — закрываем его
+    const ars = this.loadout.open_; if (ars && this.state !== 'menu' && this.state !== 'deploy') this.loadout.close();
     if (this.state === 'menu') {
+      if (ars) return;
       this.updateCamera(dt);
       this.effects.update(dt, this.camera.position);
       this.world.update(dt);
@@ -1936,6 +1939,7 @@ class Game {
     const scopeKind = fp && p.scoped ? p.sight.reticle : this.state === 'play' && p.crew && this.tankZoom && !p.vehicle.cfg.static && !p.vehicle.cfg.air ? 'tank' : null;
     this.hud.setScope(scopeKind);
     if (!$('bigmap').hidden) { this.mapT -= dt; if (this.mapT <= 0) { this.mapT = 0.3; this.hud.drawFullMap($('bigmapCv')); } }
+    if (ars) return;
     this.render(fp && this.viewmodel.visible);
     if (this.state === 'play' || this.state === 'end') this.hud.update(dt);
     this.updateContextUI();

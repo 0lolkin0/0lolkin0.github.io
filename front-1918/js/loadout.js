@@ -82,7 +82,7 @@ export class Loadout {
     if (sc) sc.show(id, SIGHTS[cur].optic);
     // Главное — сколько попаданий нужно
     const n0 = hits(damageAt(w, 0)), n1 = hits(damageAt(w, w.fall[1])), nh = hits(w.dmg[0] * full(w) * w.head), T = (n, l) => `<div><b>${n}</b><span>${plural(n, 'попадание', 'попадания', 'попаданий')}<br>${l}</span></div>`;
-    $('arsHits').innerHTML = w.flame ? '<div><b>огонь</b><span>жжёт, пока цель<br>в струе</span></div>' : w.proj ? `<div><b>${w.proj.dmg}</b><span>урона взрывом<br>в ${num(w.proj.radius, 1)} м</span></div>` : T(n0, 'вблизи') + T(n1, `дальше ${w.fall[1]} м`) + T(nh, 'в голову');
+    $('arsHits').innerHTML = w.flame ? '<div><b>огонь</b><span>жжёт, пока цель<br>в струе</span></div>' : w.proj ? `<div><b>${w.proj.dmg}</b><span>урона взрывом<br>в ${num(w.proj.radius, 1)} м</span></div>` : T(n0, 'вблизи') + T(n1, `от ${w.fall[1]} м`) + T(nh, 'в голову');
     const B = bars(w), E = eq && eq !== id ? bars(WEAPONS[eq]) : null;
     $('arsBars').innerHTML = B.map(([n, k, v], i) => `<div class="bar"><span>${n}</span><em>${v}</em><u><s style="width:${(k * 100).toFixed(1)}%"></s>${E ? `<o style="left:${(E[i][1] * 100).toFixed(1)}%"></o>` : ''}</u></div>`).join('') + (E ? `<p class="hint"><o></o> — так у «${WEAPONS[eq].short}», что в руках</p>` : '');
     $('arsPlot').innerHTML = '';
